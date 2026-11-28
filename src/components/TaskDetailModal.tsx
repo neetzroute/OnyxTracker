@@ -15,6 +15,7 @@ import {
   Edit2,
   Clock,
   Calendar,
+  CheckSquare,
 } from 'lucide-react';
 import { Task, TaskPriority, TaskStatus } from '../types';
 import { useAuth } from '../context/AuthContext';
@@ -93,6 +94,13 @@ export const TaskDetailModal: React.FC = () => {
   const handleSaveDesc = async () => {
     await updateTask(selectedTask.id, { description: editedDesc });
     setIsEditingDesc(false);
+  };
+
+  const handleAddCheckboxInEdit = () => {
+    setEditedDesc((prev) => {
+      const trimmed = prev.trimEnd();
+      return trimmed ? `${trimmed}\n- [ ] ` : '- [ ] ';
+    });
   };
 
   const handleAddTag = async () => {
@@ -277,14 +285,23 @@ export const TaskDetailModal: React.FC = () => {
                 ) : (
                   <div className="flex items-center gap-2">
                     <button
+                      type="button"
+                      onClick={handleAddCheckboxInEdit}
+                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-zinc-850 hover:bg-zinc-800 text-teal-400 text-xs font-medium border border-zinc-750 transition-colors"
+                      title="Вставить новый чекбокс"
+                    >
+                      <CheckSquare className="w-3.5 h-3.5" />
+                      <span>+ Чекбокс</span>
+                    </button>
+                    <button
                       onClick={handleSaveDesc}
-                      className="px-3 py-1.5 rounded-lg bg-teal-500 hover:bg-teal-600 text-white text-xs font-semibold"
+                      className="px-3 py-1.5 rounded-lg bg-teal-500 hover:bg-teal-600 text-white text-xs font-semibold shadow-sm shadow-teal-500/20"
                     >
                       Сохранить
                     </button>
                     <button
                       onClick={() => setIsEditingDesc(false)}
-                      className="px-2.5 py-1.5 rounded-lg bg-zinc-800 text-zinc-400 text-xs"
+                      className="px-2.5 py-1.5 rounded-lg bg-zinc-800 text-zinc-400 text-xs hover:bg-zinc-750 hover:text-white transition-colors"
                     >
                       Отмена
                     </button>
@@ -293,17 +310,31 @@ export const TaskDetailModal: React.FC = () => {
               </div>
 
               {isEditingDesc ? (
-                <textarea
-                  value={editedDesc}
-                  onChange={(e) => setEditedDesc(e.target.value)}
-                  rows={8}
-                  className="w-full bg-zinc-900 border border-zinc-750 rounded-xl p-3.5 text-xs font-mono text-zinc-200 focus:outline-none focus:border-teal-500"
-                  placeholder="Поддерживается Markdown..."
-                />
+                <div className="space-y-1.5">
+                  <textarea
+                    value={editedDesc}
+                    onChange={(e) => setEditedDesc(e.target.value)}
+                    rows={8}
+                    className="w-full bg-zinc-900 border border-zinc-750 rounded-xl p-3.5 text-xs font-mono text-zinc-200 focus:outline-none focus:border-teal-500"
+                    placeholder="Поддерживается Markdown... Используйте - [ ] для создания чекбоксов"
+                  />
+                  <div className="text-[11px] text-zinc-500 flex items-center gap-1.5">
+                    <span>💡 Введите</span>
+                    <code className="text-teal-400 bg-zinc-900 px-1.5 py-0.5 rounded border border-zinc-800 font-mono">
+                      - [ ] Пункт списка
+                    </code>
+                    <span>или нажмите кнопку «+ Чекбокс»</span>
+                  </div>
+                </div>
               ) : (
                 <div className="bg-zinc-900/40 border border-zinc-800 rounded-xl p-4 min-h-[110px]">
                   {selectedTask.description ? (
-                    <MarkdownRenderer content={selectedTask.description} />
+                    <MarkdownRenderer
+                      content={selectedTask.description}
+                      onContentChange={(newDesc) => {
+                        updateTask(selectedTask.id, { description: newDesc });
+                      }}
+                    />
                   ) : (
                     <span className="text-xs text-zinc-500 italic">Описание отсутствует</span>
                   )}

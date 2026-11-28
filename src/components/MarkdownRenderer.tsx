@@ -4,17 +4,36 @@ import { Check, Copy, ExternalLink } from 'lucide-react';
 interface MarkdownRendererProps {
   content: string;
   className?: string;
+  onContentChange?: (newContent: string) => void;
 }
 
-export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, className = '' }) => {
+export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
+  content,
+  className = '',
+  onContentChange,
+}) => {
   if (!content) return null;
 
-  // Split into blocks by double newlines or code fences
   const lines = content.split('\n');
   const elements: React.ReactNode[] = [];
   let inCodeBlock = false;
   let codeBuffer: string[] = [];
   let codeLang = '';
+
+  const handleToggle = (lineIndex: number) => {
+    if (!onContentChange) return;
+    const newLines = [...lines];
+    const targetLine = newLines[lineIndex];
+    if (targetLine !== undefined) {
+      // Matches "- [ ] foo", "* [x] foo", or "[ ] foo"
+      const match = targetLine.match(/^(\s*(?:[-*]\s*)?\[)([ xX])(\]\s*.*)$/);
+      if (match) {
+        const currentlyChecked = match[2].toLowerCase() === 'x';
+        newLines[lineIndex] = `${match[1]}${currentlyChecked ? ' ' : 'x'}${match[3]}`;
+        onContentChange(newLines.join('\n'));
+      }
+    }
+  };
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -46,7 +65,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, cla
     // Headings
     if (line.startsWith('### ')) {
       elements.push(
-        <h4 key={`h3-${i}`} className="text-sm font-semibold text-onyx-100 mt-3 mb-1">
+        <h4 key={`h3-${i}`} className="text-sm font-semibold text-white mt-3 mb-1">
           {renderInline(line.slice(4))}
         </h4>
       );
@@ -54,7 +73,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, cla
     }
     if (line.startsWith('## ')) {
       elements.push(
-        <h3 key={`h2-${i}`} className="text-base font-semibold text-onyx-100 mt-3.5 mb-1.5">
+        <h3 key={`h2-${i}`} className="text-base font-semibold text-white mt-3.5 mb-1.5">
           {renderInline(line.slice(3))}
         </h3>
       );
@@ -62,7 +81,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, cla
     }
     if (line.startsWith('# ')) {
       elements.push(
-        <h2 key={`h1-${i}`} className="text-lg font-bold text-onyx-100 mt-4 mb-2">
+        <h2 key={`h1-${i}`} className="text-lg font-bold text-white mt-4 mb-2">
           {renderInline(line.slice(2))}
         </h2>
       );
@@ -74,7 +93,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, cla
       elements.push(
         <blockquote
           key={`quote-${i}`}
-          className="border-l-2 border-indigo-500/60 bg-indigo-950/20 px-3 py-1.5 my-2 rounded-r text-onyx-300 text-xs italic"
+          className="border-l-2 border-teal-500/60 bg-teal-950/20 px-3 py-1.5 my-2 rounded-r text-zinc-300 text-xs italic"
         >
           {renderInline(line.slice(2))}
         </blockquote>
@@ -82,20 +101,43 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, cla
       continue;
     }
 
-    // Checklists: - [x] or - [ ]
-    const checkMatch = line.match(/^(\s*)-\s*\[([ xX])\]\s*(.*)$/);
+    // Checklists: - [x], - [ ], * [x], * [ ], [x], [ ]
+    const checkMatch = line.match(/^(\s*)(?:[-*]\s*)?\[([ xX])\]\s*(.*)$/);
     if (checkMatch) {
       const isChecked = checkMatch[2].toLowerCase() === 'x';
       const text = checkMatch[3];
+      const isInteractive = Boolean(onContentChange);
+
       elements.push(
-        <div key={`check-${i}`} className="flex items-center gap-2 text-xs py-0.5 text-onyx-300">
-          <input
-            type="checkbox"
-            checked={isChecked}
-            readOnly
-            className="w-3.5 h-3.5 rounded bg-onyx-900 border-onyx-700 text-indigo-500 focus:ring-0 cursor-default"
-          />
-          <span className={isChecked ? 'line-through text-onyx-500' : ''}>
+        <div
+          key={`check-${i}`}
+          onClick={isInteractive ? () => handleToggle(i) : undefined}
+          className={`group flex items-start gap-2.5 text-xs py-1 px-2 -mx-2 rounded-lg transition-colors select-none ${
+            isInteractive ? 'cursor-pointer hover:bg-zinc-800/50 active:bg-zinc-800/80' : ''
+          }`}
+        >
+          <button
+            type="button"
+            onClick={(e) => {
+              if (isInteractive) {
+                e.stopPropagation();
+                handleToggle(i);
+              }
+            }}
+            disabled={!isInteractive}
+            className={`w-4 h-4 mt-0.5 rounded border flex items-center justify-center shrink-0 transition-all ${
+              isChecked
+                ? 'bg-teal-500 border-teal-500 text-white shadow-sm shadow-teal-500/25'
+                : 'bg-zinc-900 border-zinc-700 group-hover:border-teal-500/60'
+            } ${isInteractive ? 'cursor-pointer active:scale-90' : 'cursor-default'}`}
+          >
+            {isChecked && <Check className="w-3 h-3 stroke-[3]" />}
+          </button>
+          <span
+            className={`leading-relaxed select-text transition-all ${
+              isChecked ? 'line-through text-zinc-500' : 'text-zinc-200'
+            }`}
+          >
             {renderInline(text)}
           </span>
         </div>
@@ -107,7 +149,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, cla
     if (line.match(/^\s*[-*]\s+/)) {
       const text = line.replace(/^\s*[-*]\s+/, '');
       elements.push(
-        <li key={`li-${i}`} className="text-xs text-onyx-300 ml-4 list-disc py-0.5">
+        <li key={`li-${i}`} className="text-xs text-zinc-300 ml-4 list-disc py-0.5">
           {renderInline(text)}
         </li>
       );
@@ -122,7 +164,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, cla
 
     // Normal paragraph
     elements.push(
-      <p key={`p-${i}`} className="text-xs text-onyx-300 leading-relaxed my-1">
+      <p key={`p-${i}`} className="text-xs text-zinc-300 leading-relaxed my-1">
         {renderInline(line)}
       </p>
     );
@@ -148,19 +190,19 @@ const CodeBlock: React.FC<{ code: string; lang?: string }> = ({ code, lang }) =>
   };
 
   return (
-    <div className="relative group my-2 rounded-lg bg-onyx-950 border border-onyx-800 overflow-hidden">
+    <div className="relative group my-2 rounded-lg bg-zinc-950 border border-zinc-800 overflow-hidden">
       {lang && (
-        <div className="flex items-center justify-between px-3 py-1 bg-onyx-900/80 border-b border-onyx-800/80 text-[10px] font-mono text-onyx-400 uppercase tracking-wider">
+        <div className="flex items-center justify-between px-3 py-1 bg-zinc-900/80 border-b border-zinc-800/80 text-[10px] font-mono text-zinc-400 uppercase tracking-wider">
           <span>{lang}</span>
           <button
             onClick={handleCopy}
-            className="flex items-center gap-1 hover:text-onyx-200 transition-colors py-0.5 px-1.5 rounded"
+            className="flex items-center gap-1 hover:text-zinc-200 transition-colors py-0.5 px-1.5 rounded"
             title="Скопировать код"
           >
             {copied ? (
               <>
-                <Check className="w-3 h-3 text-emerald-400" />
-                <span className="text-emerald-400">Скопировано</span>
+                <Check className="w-3 h-3 text-teal-400" />
+                <span className="text-teal-400">Скопировано</span>
               </>
             ) : (
               <>
@@ -174,13 +216,13 @@ const CodeBlock: React.FC<{ code: string; lang?: string }> = ({ code, lang }) =>
       {!lang && (
         <button
           onClick={handleCopy}
-          className="absolute top-2 right-2 p-1.5 rounded bg-onyx-900/80 text-onyx-400 hover:text-white border border-onyx-800 opacity-0 group-hover:opacity-100 transition-opacity"
+          className="absolute top-2 right-2 p-1.5 rounded bg-zinc-900/80 text-zinc-400 hover:text-white border border-zinc-800 opacity-0 group-hover:opacity-100 transition-opacity"
           title="Скопировать код"
         >
-          {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+          {copied ? <Check className="w-3.5 h-3.5 text-teal-400" /> : <Copy className="w-3.5 h-3.5" />}
         </button>
       )}
-      <pre className="p-3 text-[11px] font-mono leading-relaxed text-onyx-200 overflow-x-auto">
+      <pre className="p-3 text-[11px] font-mono leading-relaxed text-zinc-200 overflow-x-auto">
         <code>{code}</code>
       </pre>
     </div>
@@ -239,7 +281,7 @@ function renderInline(text: string): React.ReactNode {
           href={linkUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-0.5 text-indigo-400 hover:text-indigo-300 underline underline-offset-2 transition-colors"
+          className="inline-flex items-center gap-0.5 text-teal-400 hover:text-teal-300 underline underline-offset-2 transition-colors"
         >
           {linkText}
           <ExternalLink className="w-2.5 h-2.5 inline" />
@@ -250,7 +292,7 @@ function renderInline(text: string): React.ReactNode {
       parts.push(
         <code
           key={`inline-code-${keyIndex++}`}
-          className="px-1.5 py-0.5 rounded bg-onyx-900 border border-onyx-800 text-indigo-300 font-mono text-[11px]"
+          className="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-teal-300 font-mono text-[11px]"
         >
           {matchObj[1]}
         </code>
@@ -258,7 +300,7 @@ function renderInline(text: string): React.ReactNode {
       remaining = remaining.substring(earliestIndex + matchObj[0].length);
     } else if (matchType === 'bold') {
       parts.push(
-        <strong key={`inline-bold-${keyIndex++}`} className="font-semibold text-onyx-100">
+        <strong key={`inline-bold-${keyIndex++}`} className="font-semibold text-white">
           {matchObj[1]}
         </strong>
       );

@@ -11,6 +11,7 @@ import {
   Link as LinkIcon,
   MoreVertical,
   Trash2,
+  CheckSquare,
 } from 'lucide-react';
 import { Task, TaskPriority } from '../types';
 import { useAuth } from '../context/AuthContext';
@@ -104,6 +105,9 @@ export const TaskCard: React.FC<TaskCardProps> = ({ task }) => {
 
   const prio = priorityConfig[task.priority] || priorityConfig.medium;
   const commentCount = task.activity.filter((a) => a.type === 'comment').length;
+  const checklistMatches = task.description ? task.description.match(/^(\s*)(?:[-*]\s*)?\[([ xX])\]/gm) || [] : [];
+  const checklistTotal = checklistMatches.length;
+  const checklistDone = task.description ? (task.description.match(/^(\s*)(?:[-*]\s*)?\[[xX]\]/gm) || []).length : 0;
 
   return (
     <div
@@ -219,7 +223,20 @@ export const TaskCard: React.FC<TaskCardProps> = ({ task }) => {
           </div>
 
           {/* Comments & Date */}
-          <div className="flex items-center gap-2.5 text-xs text-zinc-500">
+          <div className="flex items-center gap-2 text-xs text-zinc-500">
+            {checklistTotal > 0 && (
+              <span
+                className={`flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded border transition-colors ${
+                  checklistDone === checklistTotal
+                    ? 'bg-teal-500/15 text-teal-300 border-teal-500/30'
+                    : 'bg-zinc-800 text-zinc-300 border-zinc-700/60'
+                }`}
+                title={`Чек-лист: выполнено ${checklistDone} из ${checklistTotal}`}
+              >
+                <CheckSquare className="w-3 h-3 text-teal-400" />
+                <span>{checklistDone}/{checklistTotal}</span>
+              </span>
+            )}
             {commentCount > 0 && (
               <span className="flex items-center gap-1 text-zinc-400">
                 <MessageSquare className="w-3 h-3" />

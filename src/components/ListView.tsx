@@ -7,6 +7,7 @@ import {
   PlayCircle,
   Eye,
   Circle,
+  CheckSquare,
 } from 'lucide-react';
 import { Task, TaskPriority, TaskStatus } from '../types';
 import { useTasks } from '../context/TaskContext';
@@ -67,6 +68,9 @@ export const ListView: React.FC = () => {
                   const prio = priorityBadges[task.priority] || priorityBadges.medium;
                   const st = statusIcons[task.status] || statusIcons.todo;
                   const commentCount = task.activity.filter((a) => a.type === 'comment').length;
+                  const checklistMatches = task.description ? task.description.match(/^(\s*)(?:[-*]\s*)?\[([ xX])\]/gm) || [] : [];
+                  const checklistTotal = checklistMatches.length;
+                  const checklistDone = task.description ? (task.description.match(/^(\s*)(?:[-*]\s*)?\[[xX]\]/gm) || []).length : 0;
 
                   return (
                     <tr
@@ -94,6 +98,19 @@ export const ListView: React.FC = () => {
                           <span className="font-semibold text-zinc-100 group-hover:text-white truncate font-manrope">
                             {task.title}
                           </span>
+                          {checklistTotal > 0 && (
+                            <span
+                              className={`inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded border shrink-0 transition-colors ${
+                                checklistDone === checklistTotal
+                                  ? 'bg-teal-500/15 text-teal-300 border-teal-500/30'
+                                  : 'bg-zinc-800 text-zinc-300 border-zinc-700/60'
+                              }`}
+                              title={`Чек-лист: выполнено ${checklistDone} из ${checklistTotal}`}
+                            >
+                              <CheckSquare className="w-2.5 h-2.5 text-teal-400" />
+                              <span>{checklistDone}/{checklistTotal}</span>
+                            </span>
+                          )}
                           {commentCount > 0 && (
                             <span className="flex items-center gap-1 text-[11px] text-zinc-500 shrink-0">
                               <MessageSquare className="w-3 h-3" />

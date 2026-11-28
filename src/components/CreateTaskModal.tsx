@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { Plus, X, CheckSquare } from 'lucide-react';
 import { useTasks } from '../context/TaskContext';
 import { TaskPriority } from '../types';
 
@@ -35,6 +35,13 @@ export const CreateTaskModal: React.FC = () => {
 
   const handleRemoveTag = (t: string) => {
     setTags(tags.filter((item) => item !== t));
+  };
+
+  const handleAddCheckbox = () => {
+    setDescription((prev) => {
+      const trimmed = prev.trimEnd();
+      return trimmed ? `${trimmed}\n- [ ] ` : '- [ ] ';
+    });
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -104,16 +111,34 @@ export const CreateTaskModal: React.FC = () => {
 
           {/* Description */}
           <div className="space-y-1.5">
-            <label className="font-semibold text-zinc-300">
-              Подробное описание (Markdown поддерживается)
-            </label>
+            <div className="flex items-center justify-between">
+              <label className="font-semibold text-zinc-300">
+                Подробное описание (Markdown)
+              </label>
+              <button
+                type="button"
+                onClick={handleAddCheckbox}
+                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-850 hover:bg-zinc-800 text-teal-400 text-xs font-medium border border-zinc-750 transition-colors"
+                title="Добавить чекбокс"
+              >
+                <CheckSquare className="w-3.5 h-3.5" />
+                <span>+ Чекбокс</span>
+              </button>
+            </div>
             <textarea
               rows={4}
-              placeholder="Подробности, требования, чек-лист..."
+              placeholder="Подробности, требования, чек-лист (- [ ] пункт)..."
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs font-mono text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-teal-500"
             />
+            <div className="text-[11px] text-zinc-500 flex items-center gap-1.5">
+              <span>💡 Введите</span>
+              <code className="text-teal-400 bg-zinc-900 px-1.5 py-0.5 rounded border border-zinc-800 font-mono">
+                - [ ] Задача
+              </code>
+              <span>для создания интерактивного чекбокса</span>
+            </div>
           </div>
 
           {/* Priority & Assignee Row */}
