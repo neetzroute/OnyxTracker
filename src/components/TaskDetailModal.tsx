@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   X,
   ExternalLink,
@@ -44,6 +44,16 @@ export const TaskDetailModal: React.FC = () => {
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [editedTitle, setEditedTitle] = useState('');
   const [newTagInput, setNewTagInput] = useState('');
+  const chatBottomRef = useRef<HTMLDivElement>(null);
+
+  // Auto-scroll chat to latest message on open and new messages
+  useEffect(() => {
+    if (selectedTask) {
+      setTimeout(() => {
+        chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+      }, 50);
+    }
+  }, [selectedTask?.activity?.length]);
 
   if (!selectedTask) return null;
 
@@ -165,10 +175,10 @@ export const TaskDetailModal: React.FC = () => {
         </div>
 
         {/* Modal Body: Left Side (Task details & properties) + Right Side (Spacious Chat) */}
-        <div className="flex-1 overflow-hidden grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-zinc-800">
+        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-zinc-800 overflow-hidden">
           
           {/* Left Column (Task details): 6 cols */}
-          <div className="lg:col-span-6 p-6 flex flex-col space-y-5 overflow-y-auto">
+          <div className="lg:col-span-6 min-h-0 h-full p-6 flex flex-col space-y-5 overflow-y-auto">
             
             {/* Title Section */}
             <div>
@@ -427,7 +437,7 @@ export const TaskDetailModal: React.FC = () => {
           </div>
 
           {/* Right Column: Dedicated Spacious Chat & Activity Stream (6 cols) */}
-          <div className="lg:col-span-6 flex flex-col h-full bg-zinc-950">
+          <div className="lg:col-span-6 min-h-0 h-full flex flex-col bg-zinc-950 overflow-hidden">
             
             {/* Chat Header */}
             <div className="px-6 py-3.5 border-b border-zinc-800 flex items-center justify-between shrink-0 bg-zinc-950">
@@ -441,7 +451,7 @@ export const TaskDetailModal: React.FC = () => {
             </div>
 
             {/* Feed: Spacious message scroll view */}
-            <div className="flex-1 overflow-y-auto p-6 space-y-3.5">
+            <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-3.5">
               {selectedTask.activity.length > 0 ? (
                 selectedTask.activity.map((item) => {
                   if (item.type === 'system') {
@@ -511,6 +521,7 @@ export const TaskDetailModal: React.FC = () => {
                   <p className="text-[11px] text-zinc-600 mt-1">Оставьте первое сообщение ниже</p>
                 </div>
               )}
+              <div ref={chatBottomRef} />
             </div>
 
             {/* Chat Input: Spacious expanding textarea */}
