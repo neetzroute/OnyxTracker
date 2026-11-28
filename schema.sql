@@ -44,11 +44,17 @@ create index if not exists idx_tasks_status on public.tasks (status);
 create index if not exists idx_tasks_priority on public.tasks (priority);
 create index if not exists idx_tasks_updated_at on public.tasks (updated_at desc);
 
--- 4. Enable Row Level Security (RLS)
+-- 4. Grant table permissions to anon & authenticated roles
+grant usage on schema public to anon, authenticated;
+grant all on table public.tasks to anon, authenticated;
+grant all on table public.users to anon, authenticated;
+grant all on all sequences in schema public to anon, authenticated;
+
+-- 5. Enable Row Level Security (RLS)
 alter table public.tasks enable row level security;
 alter table public.users enable row level security;
 
--- 5. Create policy for team collaboration
+-- 6. Create policy for team collaboration
 drop policy if exists "Allow team collaboration for anon key" on public.tasks;
 create policy "Allow team collaboration for anon key"
 on public.tasks for all to anon, authenticated using (true) with check (true);
@@ -57,7 +63,7 @@ drop policy if exists "Allow user auth for anon key" on public.users;
 create policy "Allow user auth for anon key"
 on public.users for all to anon, authenticated using (true) with check (true);
 
--- 6. Enable Realtime Replication
+-- 7. Enable Realtime Replication
 do $$
 begin
   if not exists (
