@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { User, UserRole, StoredUserCredential } from '../types';
+import { storageManager } from '../services/storage/storageManager';
 
 export const FIXED_ADMIN_PIN = '1337';
 export const ALLOWED_USERNAMES = ['NetzRoute', 'Avrin', 'Kirik'] as const;
@@ -62,6 +63,35 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     return null;
   });
+
+  // Sync user credentials with Supabase if connected
+  useEffect(() => {
+    const supabase = storageManager.getSupabaseClient();
+    if (supabase) {
+      supabase
+        .from('users')
+        .select('*')
+        .then(({ data, error }) => {
+          if (!error && data && data.length > 0) {
+            setCredentials((prev) => {
+              const map: Record<string, StoredUserCredential> = { ...prev };
+              data.forEach((row: any) => {
+                const canonical = findAllowedUsername(row.username);
+                if (canonical) {
+                  map[canonical] = {
+                    username: canonical,
+                    password: row.password || null,
+                    role: row.role || 'developer',
+                  };
+                }
+              });
+              localStorage.setItem(CREDENTIALS_KEY, JSON.stringify(map));
+              return map;
+            });
+          }
+        });
+    }
+  }, []);
 
   useEffect(() => {
     if (currentUser) {
@@ -130,6 +160,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
       setCredentials(updatedCreds);
       localStorage.setItem(CREDENTIALS_KEY, JSON.stringify(updatedCreds));
+
+      const supabase = storageManager.getSupabaseClient();
+      if (supabase) {
+        supabase
+          .from('users')
+          .upsert({
+            username: canonical,
+            password: passwordInput.trim(),
+            role: roleInput,
+          })
+          .then();
+      }
     } else {
       // Subsequent login: compare passwords
       if (currentCred.password !== passwordInput.trim()) {

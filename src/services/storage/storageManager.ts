@@ -1,3 +1,4 @@
+import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { ConnectionConfig } from '../../types';
 import { StorageAdapter } from './types';
 import { LocalStorageAdapter } from './localStorageAdapter';
@@ -58,6 +59,17 @@ class StorageManager {
       }
     }
     return new LocalStorageAdapter();
+  }
+
+  public getSupabaseClient(): SupabaseClient | null {
+    if (this.currentConfig.mode === 'supabase' && this.currentConfig.supabaseUrl && this.currentConfig.supabaseAnonKey) {
+      try {
+        return createClient(this.currentConfig.supabaseUrl, this.currentConfig.supabaseAnonKey);
+      } catch (e) {
+        console.warn('Failed to create Supabase client:', e);
+      }
+    }
+    return null;
   }
 
   public getAdapter(): StorageAdapter {
