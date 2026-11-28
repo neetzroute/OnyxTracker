@@ -4,7 +4,6 @@ import {
   Database,
   Cloud,
   HardDrive,
-  ShieldCheck,
   RotateCcw,
   Download,
   Copy,
@@ -29,7 +28,6 @@ export const SettingsModal: React.FC = () => {
   const [mode, setMode] = useState<'local' | 'supabase'>(currentConfig.mode);
   const [supabaseUrl, setSupabaseUrl] = useState(currentConfig.supabaseUrl || '');
   const [supabaseAnonKey, setSupabaseAnonKey] = useState(currentConfig.supabaseAnonKey || '');
-  const [adminPin, setAdminPin] = useState(currentConfig.adminPin || '1337');
   const [copiedSql, setCopiedSql] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
@@ -51,7 +49,6 @@ export const SettingsModal: React.FC = () => {
         mode,
         supabaseUrl: supabaseUrl.trim(),
         supabaseAnonKey: supabaseAnonKey.trim(),
-        adminPin: adminPin.trim() || '1337',
       };
 
       await updateConnectionConfig(newConfig);
@@ -119,7 +116,7 @@ alter publication supabase_realtime add table public.tasks;`;
             </div>
             <div>
               <h2 className="text-base font-bold text-white font-manrope">Хранилище и база данных</h2>
-              <span className="text-xs text-zinc-400">Настройки источника данных для команды</span>
+              <span className="text-xs text-zinc-400">Синхронизация задач для команды</span>
             </div>
           </div>
           <button
@@ -145,7 +142,7 @@ alter publication supabase_realtime add table public.tasks;`;
         <form onSubmit={handleSave} className="space-y-4 text-xs">
           {/* Mode Selector */}
           <div className="space-y-2">
-            <label className="font-semibold text-zinc-200">Режим синхронизации:</label>
+            <label className="font-semibold text-zinc-200">Режим работы:</label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label
                 className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition-all ${
@@ -167,7 +164,7 @@ alter publication supabase_realtime add table public.tasks;`;
                     <span>Локальное хранилище</span>
                   </div>
                   <p className="text-[11px] text-zinc-400 mt-1">
-                    Данные сохраняются в браузере (localStorage). Не требует внешних сервисов.
+                    Данные сохраняются в браузере (localStorage).
                   </p>
                 </div>
               </label>
@@ -189,10 +186,10 @@ alter publication supabase_realtime add table public.tasks;`;
                 <div>
                   <div className="font-semibold flex items-center gap-1.5 text-zinc-100">
                     <Cloud className="w-3.5 h-3.5 text-teal-400" />
-                    <span>Облако (Supabase)</span>
+                    <span>Supabase (Realtime)</span>
                   </div>
                   <p className="text-[11px] text-zinc-400 mt-1">
-                    Общая база для всей команды с Realtime-синхронизацией изменений.
+                    Общая база для всей команды с обновлениями на лету.
                   </p>
                 </div>
               </label>
@@ -210,7 +207,7 @@ alter publication supabase_realtime add table public.tasks;`;
                   rel="noreferrer"
                   className="inline-flex items-center gap-1 text-[11px] text-teal-400 hover:text-teal-300"
                 >
-                  <span>Supabase Dashboard</span>
+                  <span>Dashboard</span>
                   <ExternalLink className="w-2.5 h-2.5" />
                 </a>
               </div>
@@ -240,7 +237,7 @@ alter publication supabase_realtime add table public.tasks;`;
               </div>
 
               <div className="pt-2 border-t border-zinc-800 flex items-center justify-between">
-                <span className="text-[11px] text-zinc-400">SQL-схема для таблицы `tasks`:</span>
+                <span className="text-[11px] text-zinc-400">SQL-схема таблицы `tasks`:</span>
                 <button
                   type="button"
                   onClick={handleCopySql}
@@ -252,24 +249,6 @@ alter publication supabase_realtime add table public.tasks;`;
               </div>
             </div>
           )}
-
-          {/* Admin PIN */}
-          <div className="space-y-1.5 pt-2">
-            <label className="font-semibold text-zinc-200 flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 text-teal-400" />
-              <span>PIN-код администратора (Тимлида):</span>
-            </label>
-            <input
-              type="text"
-              value={adminPin}
-              onChange={(e) => setAdminPin(e.target.value)}
-              placeholder="1337"
-              className="w-full sm:w-48 bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-teal-500 font-mono"
-            />
-            <p className="text-[11px] text-zinc-500">
-              По умолчанию PIN равен <code className="text-teal-400">1337</code>.
-            </p>
-          </div>
 
           {/* Reset / Backup */}
           <div className="pt-3 border-t border-zinc-800 flex flex-wrap items-center justify-between gap-2">

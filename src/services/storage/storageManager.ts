@@ -9,7 +9,6 @@ export const DEFAULT_CONFIG: ConnectionConfig = {
   mode: 'local',
   supabaseUrl: (import.meta as any).env?.VITE_SUPABASE_URL || '',
   supabaseAnonKey: (import.meta as any).env?.VITE_SUPABASE_ANON_KEY || '',
-  adminPin: (import.meta as any).env?.VITE_ADMIN_PIN || '1337',
 };
 
 class StorageManager {
@@ -35,7 +34,6 @@ class StorageManager {
       console.warn('Failed to parse connection config:', e);
     }
 
-    // Auto-detect if .env has Supabase credentials
     if (DEFAULT_CONFIG.supabaseUrl && DEFAULT_CONFIG.supabaseAnonKey) {
       return {
         ...DEFAULT_CONFIG,

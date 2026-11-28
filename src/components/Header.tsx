@@ -5,7 +5,7 @@ import {
   SlidersHorizontal,
   Download,
   Upload,
-  User as UserIcon,
+  LogOut,
   LayoutGrid,
   List as ListIcon,
 } from 'lucide-react';
@@ -13,7 +13,7 @@ import { useAuth } from '../context/AuthContext';
 import { useTasks } from '../context/TaskContext';
 
 export const Header: React.FC = () => {
-  const { currentUser, isAdmin } = useAuth();
+  const { currentUser, isAdmin, logout } = useAuth();
   const {
     tasks,
     viewMode,
@@ -27,7 +27,7 @@ export const Header: React.FC = () => {
 
   const [importing, setImporting] = useState(false);
 
-  // Active tasks only (completed tasks are removed/archived)
+  // Active tasks only
   const todoCount = tasks.filter((t) => t.status === 'todo').length;
   const inProgressCount = tasks.filter((t) => t.status === 'in_progress').length;
   const reviewCount = tasks.filter((t) => t.status === 'review').length;
@@ -153,27 +153,39 @@ export const Header: React.FC = () => {
             </button>
 
             {/* User Profile */}
-            <button
-              onClick={() => setIsAuthModalOpen(true)}
-              className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-zinc-700 transition-colors text-left"
-            >
-              <div
-                className="w-6 h-6 rounded-lg flex items-center justify-center text-xs font-bold text-white"
-                style={{ backgroundColor: currentUser?.avatarColor || '#38aafb' }}
-              >
-                {currentUser?.nickname.charAt(0).toUpperCase() || 'U'}
+            {currentUser && (
+              <div className="flex items-center gap-1 bg-zinc-900 border border-zinc-800 rounded-xl p-1">
+                <button
+                  onClick={() => setIsAuthModalOpen(true)}
+                  className="flex items-center gap-2 px-2.5 py-1 rounded-lg hover:bg-zinc-800 transition-colors text-left"
+                  title="Сменить профиль или роль"
+                >
+                  <div
+                    className="w-6 h-6 rounded-lg flex items-center justify-center text-xs font-bold text-white"
+                    style={{ backgroundColor: currentUser?.avatarColor || '#38aafb' }}
+                  >
+                    {currentUser.nickname.charAt(0).toUpperCase()}
+                  </div>
+                  <div className="hidden md:block">
+                    <div className="text-xs font-semibold text-zinc-200 leading-tight">
+                      {currentUser.nickname}
+                    </div>
+                    <div className="text-[10px] text-zinc-500 leading-none">
+                      {isAdmin ? 'Тимлид' : 'Разработчик'}
+                    </div>
+                  </div>
+                </button>
+                <button
+                  onClick={logout}
+                  className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-zinc-800 transition-colors"
+                  title="Выйти из аккаунта"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                </button>
               </div>
-              <div className="hidden md:block">
-                <div className="text-xs font-semibold text-zinc-200 leading-tight">
-                  {currentUser?.nickname || 'Гость'}
-                </div>
-                <div className="text-[10px] text-zinc-500 leading-none">
-                  {isAdmin ? 'Тимлид' : 'Разработчик'}
-                </div>
-              </div>
-            </button>
+            )}
 
-            {/* Create Task Button in Astanix teal style */}
+            {/* Create Task Button */}
             <button
               onClick={() => setIsCreateModalOpen(true)}
               className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-500 hover:bg-teal-600 active:scale-95 text-white font-medium text-xs shadow-md shadow-teal-500/20 transition-all cursor-pointer"

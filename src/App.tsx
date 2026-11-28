@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { useTasks } from './context/TaskContext';
+import { useAuth } from './context/AuthContext';
 import { Header } from './components/Header';
 import { FilterBar } from './components/FilterBar';
 import { KanbanBoard } from './components/KanbanBoard';
@@ -12,6 +13,7 @@ import { AuthModal } from './components/AuthModal';
 import { Loader2 } from 'lucide-react';
 
 export const App: React.FC = () => {
+  const { currentUser } = useAuth();
   const {
     viewMode,
     setViewMode,
@@ -23,9 +25,11 @@ export const App: React.FC = () => {
     setIsAuthModalOpen,
   } = useTasks();
 
-  // Global hotkeys
+  // Global hotkeys (active only when logged in)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (!currentUser) return;
+
       const target = e.target as HTMLElement;
       const isInput =
         target.tagName === 'INPUT' ||
@@ -70,6 +74,7 @@ export const App: React.FC = () => {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
+    currentUser,
     setIsCreateModalOpen,
     setSelectedTaskId,
     setCompleteModalTaskId,
@@ -101,6 +106,7 @@ export const App: React.FC = () => {
       <TaskDetailModal />
       <CompleteTaskModal />
       <SettingsModal />
+      {/* AuthModal will appear mandatorily if !currentUser */}
       <AuthModal />
     </div>
   );

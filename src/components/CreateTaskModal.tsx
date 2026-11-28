@@ -10,7 +10,8 @@ export const CreateTaskModal: React.FC = () => {
   const [description, setDescription] = useState('');
   const [priority, setPriority] = useState<TaskPriority>('medium');
   const [tagInput, setTagInput] = useState('');
-  const [tags, setTags] = useState<string[]>(['Frontend']);
+  // No tags by default as requested:
+  const [tags, setTags] = useState<string[]>([]);
   const [assigneeName, setAssigneeName] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -20,7 +21,7 @@ export const CreateTaskModal: React.FC = () => {
     setIsCreateModalOpen(false);
     setTitle('');
     setDescription('');
-    setTags(['Frontend']);
+    setTags([]);
     setAssigneeName('');
   };
 
@@ -57,7 +58,8 @@ export const CreateTaskModal: React.FC = () => {
     }
   };
 
-  const defaultSuggestions = ['Backend', 'Frontend', 'Bot', 'Plugin', 'Bug', 'Feature', 'Security'];
+  // Only the required suggestions: Bug, Bot, Plugin
+  const requiredTags = ['Bug', 'Bot', 'Plugin'];
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
@@ -91,7 +93,7 @@ export const CreateTaskModal: React.FC = () => {
             </label>
             <input
               type="text"
-              placeholder="Например: Разработать новый плагин авторизации"
+              placeholder="Например: Исправить баг с авторизацией"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-teal-500 font-manrope"
@@ -134,7 +136,7 @@ export const CreateTaskModal: React.FC = () => {
               <label className="font-semibold text-zinc-300">Исполнитель (никнейм)</label>
               <input
                 type="text"
-                placeholder="Оставить пустым или имя разработчика"
+                placeholder="NetzRoute / Avrin / Kirik"
                 value={assigneeName}
                 onChange={(e) => setAssigneeName(e.target.value)}
                 className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-teal-500"
@@ -142,29 +144,56 @@ export const CreateTaskModal: React.FC = () => {
             </div>
           </div>
 
-          {/* Tags */}
+          {/* Tags: No default tags, suggested +Bug, +Bot, +Plugin and custom tag */}
           <div className="space-y-2">
-            <label className="font-semibold text-zinc-300">Теги и категории</label>
-            <div className="flex flex-wrap items-center gap-1.5 mb-2">
-              {tags.map((tag) => (
-                <span
-                  key={tag}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-zinc-850 border border-zinc-750 text-zinc-300 text-xs"
-                >
-                  #{tag}
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveTag(tag)}
-                    className="text-zinc-500 hover:text-rose-400"
+            <label className="font-semibold text-zinc-300">Теги</label>
+            
+            {tags.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 mb-2">
+                {tags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-zinc-850 border border-zinc-750 text-zinc-200 text-xs"
                   >
-                    <X className="w-3 h-3" />
-                  </button>
-                </span>
+                    #{tag}
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveTag(tag)}
+                      className="text-zinc-500 hover:text-rose-400"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {/* Quick tag buttons + custom tag input */}
+            <div className="flex flex-wrap items-center gap-2">
+              {requiredTags.map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => {
+                    if (!tags.includes(t)) {
+                      setTags([...tags, t]);
+                    }
+                  }}
+                  className={`px-3 py-1.5 rounded-xl border text-xs font-medium transition-all ${
+                    tags.includes(t)
+                      ? 'bg-teal-500/20 border-teal-500/50 text-teal-300'
+                      : 'bg-zinc-900 border-zinc-800 hover:border-zinc-700 text-zinc-300 hover:text-white'
+                  }`}
+                >
+                  +{t}
+                </button>
               ))}
-              <div className="flex items-center gap-1">
+
+              {/* Custom tag input */}
+              <div className="flex items-center gap-1 ml-1">
                 <input
                   type="text"
-                  placeholder="Добавить тег..."
+                  placeholder="Свой тег..."
                   value={tagInput}
                   onChange={(e) => setTagInput(e.target.value)}
                   onKeyDown={(e) => {
@@ -173,32 +202,16 @@ export const CreateTaskModal: React.FC = () => {
                       handleAddTag();
                     }
                   }}
-                  className="w-28 bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1 text-xs text-zinc-200 focus:outline-none focus:border-teal-500"
+                  className="w-28 bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-1.5 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-teal-500"
                 />
                 <button
                   type="button"
                   onClick={handleAddTag}
-                  className="px-2.5 py-1 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-lg text-xs"
+                  className="px-2.5 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 rounded-xl text-xs font-semibold"
                 >
-                  +
+                  Добавить
                 </button>
               </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1 text-[11px] text-zinc-500">
-              <span>Быстрые теги:</span>
-              {defaultSuggestions.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => {
-                    if (!tags.includes(s)) setTags([...tags, s]);
-                  }}
-                  className="px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 hover:border-zinc-700 hover:text-zinc-300 transition-colors"
-                >
-                  +{s}
-                </button>
-              ))}
             </div>
           </div>
 

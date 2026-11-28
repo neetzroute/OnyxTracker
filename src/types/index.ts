@@ -5,9 +5,15 @@ export type TaskPriority = 'low' | 'medium' | 'high' | 'urgent';
 export type UserRole = 'admin' | 'developer';
 
 export interface User {
-  nickname: string;
+  nickname: 'NetzRoute' | 'Avrin' | 'Kirik' | string;
   role: UserRole;
   avatarColor?: string;
+}
+
+export interface StoredUserCredential {
+  username: string;
+  password: string | null;
+  role: UserRole;
 }
 
 export type ActivityType = 'comment' | 'system';
@@ -22,7 +28,7 @@ export interface TaskActivity {
 }
 
 export interface Task {
-  id: string; // e.g., 'TASK-1'
+  id: string; // e.g. 'TASK-1'
   numeric_id: number;
   title: string;
   description: string;
@@ -44,7 +50,6 @@ export interface ConnectionConfig {
   mode: 'local' | 'supabase';
   supabaseUrl: string;
   supabaseAnonKey: string;
-  adminPin: string;
 }
 
 export type ViewMode = 'board' | 'list';

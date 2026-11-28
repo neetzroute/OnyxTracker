@@ -1,65 +1,49 @@
 import React, { useState } from 'react';
-import { X, User, KeyRound, Check } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
+import { X, User, KeyRound, Check, ShieldAlert } from 'lucide-react';
+import { useAuth, ALLOWED_USERNAMES } from '../context/AuthContext';
 import { UserRole } from '../types';
 import { useTasks } from '../context/TaskContext';
 
 export const AuthModal: React.FC = () => {
-  const { currentUser, login, verifyAdminPin } = useAuth();
+  const { currentUser, login, hasPasswordSet } = useAuth();
   const { isAuthModalOpen, setIsAuthModalOpen } = useTasks();
 
   const [nickname, setNickname] = useState(currentUser?.nickname || '');
+  const [password, setPassword] = useState('');
   const [role, setRole] = useState<UserRole>(currentUser?.role || 'developer');
-  const [pin, setPin] = useState('');
+  const [adminPin, setAdminPin] = useState('');
   const [error, setError] = useState<string | null>(null);
 
-  if (!isAuthModalOpen) return null;
+  // Mandatory auth: if not logged in, modal is always visible and cannot be closed
+  const isMandatory = !currentUser;
+  const isOpen = isMandatory || isAuthModalOpen;
+
+  if (!isOpen) return null;
 
   const handleClose = () => {
+    if (isMandatory) return; // Cannot close if not logged in
     setIsAuthModalOpen(false);
     setError(null);
   };
+
+  const isPasswordAlreadySet = nickname.trim() ? hasPasswordSet(nickname) : false;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
-    if (!nickname.trim()) {
-      setError('Пожалуйста, укажите никнейм');
-      return;
-    }
-
-    if (role === 'admin') {
-      if (!pin.trim()) {
-        setError('Для роли Тимлида требуется ввести PIN-код администратора');
-        return;
-      }
-      if (!verifyAdminPin(pin)) {
-        setError('Неверный PIN-код администратора! (По умолчанию: 1337)');
-        return;
-      }
-    }
-
-    const success = login(nickname, role, role === 'admin' ? pin : undefined);
-    if (success) {
-      handleClose();
+    const result = login(nickname, password, role, role === 'admin' ? adminPin : undefined);
+    if (result.success) {
+      setIsAuthModalOpen(false);
+      setPassword('');
+      setAdminPin('');
     } else {
-      setError('Не удалось войти с указанными данными');
-    }
-  };
-
-  const handleQuickSelect = (name: string, presetRole: UserRole, defaultPin = '1337') => {
-    setNickname(name);
-    setRole(presetRole);
-    if (presetRole === 'admin') {
-      setPin(defaultPin);
-    } else {
-      setPin('');
+      setError(result.message || 'Ошибка авторизации');
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-fade-in">
       <div
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-md bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl p-6 space-y-5 animate-scale-in"
@@ -70,11 +54,15 @@ export const AuthModal: React.FC = () => {
               <User className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-white font-manrope">Профиль участника</h2>
-              <span className="text-xs text-zinc-400">Выбор никнейма и роли в команде</span>
+              <h2 className="text-base font-bold text-white font-manrope">
+                {currentUser ? 'Смена профиля' : 'Авторизация в Onyx Tracker'}
+              </h2>
+              <span className="text-xs text-zinc-400">
+                {currentUser ? 'Текущий: ' + currentUser.nickname : 'Вход для команды разработчиков'}
+              </span>
             </div>
           </div>
-          {currentUser && (
+          {!isMandatory && (
             <button
               onClick={handleClose}
               className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-850 transition-colors"
@@ -91,18 +79,49 @@ export const AuthModal: React.FC = () => {
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
-          {/* Nickname */}
+          {/* Username selection / input */}
           <div className="space-y-1.5">
-            <label className="font-semibold text-zinc-300">Никнейм разработчика</label>
+            <div className="flex items-center justify-between">
+              <label className="font-semibold text-zinc-300">Логин пользователя</label>
+              <span className="text-[11px] text-zinc-500">Доступ: {ALLOWED_USERNAMES.join(', ')}</span>
+            </div>
             <input
               type="text"
-              placeholder="Например: azotik или alex_dev"
+              placeholder="NetzRoute / Avrin / Kirik"
               value={nickname}
-              onChange={(e) => setNickname(e.target.value)}
-              className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-teal-500"
+              onChange={(e) => {
+                setNickname(e.target.value);
+                setError(null);
+              }}
+              className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-teal-500 font-medium"
               required
               autoFocus
             />
+          </div>
+
+          {/* Password field with dynamic hint */}
+          <div className="space-y-1.5">
+            <label className="font-semibold text-zinc-300 flex items-center justify-between">
+              <span>Пароль</span>
+              {nickname.trim() && (
+                <span className="text-[11px] font-normal text-teal-400">
+                  {isPasswordAlreadySet ? 'Пароль сохранён в базе' : 'Первый вход: пароль будет сохранён'}
+                </span>
+              )}
+            </label>
+            <input
+              type="password"
+              placeholder={isPasswordAlreadySet ? 'Введите ваш пароль' : 'Придумайте пароль для первого входа'}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-teal-500"
+              required
+            />
+            {nickname.trim() && !isPasswordAlreadySet && (
+              <p className="text-[11px] text-zinc-400">
+                Для пользователя <strong>{nickname}</strong> пароль ещё не установлен. Введённый пароль автоматически закрепится за вами.
+              </p>
+            )}
           </div>
 
           {/* Role selection */}
@@ -147,58 +166,27 @@ export const AuthModal: React.FC = () => {
             </div>
           </div>
 
-          {/* Admin PIN code protection */}
+          {/* Admin code check: fixed to 1337 */}
           {role === 'admin' && (
             <div className="space-y-1.5 p-3.5 rounded-xl bg-zinc-900/60 border border-zinc-800">
               <label className="font-semibold text-zinc-300 flex items-center gap-1.5">
                 <KeyRound className="w-3.5 h-3.5 text-amber-400" />
-                <span>PIN-код администратора:</span>
+                <span>Код администратора:</span>
               </label>
               <input
                 type="password"
-                placeholder="По умолчанию: 1337"
-                value={pin}
-                onChange={(e) => setPin(e.target.value)}
+                placeholder="Введите код админа"
+                value={adminPin}
+                onChange={(e) => setAdminPin(e.target.value)}
                 className="w-full bg-zinc-950 border border-zinc-750 rounded-lg px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-teal-500 font-mono"
                 required
               />
-              <p className="text-[11px] text-zinc-500">
-                По умолчанию PIN равен <code className="text-teal-400">1337</code>.
-              </p>
             </div>
           )}
 
-          {/* Quick presets */}
-          <div className="space-y-1.5 pt-1">
-            <span className="text-[11px] text-zinc-500">Быстрый выбор:</span>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => handleQuickSelect('azotik', 'admin', '1337')}
-                className="px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-teal-500/50 text-zinc-300 text-xs transition-colors"
-              >
-                azotik (Admin)
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickSelect('alex_dev', 'developer')}
-                className="px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-teal-500/50 text-zinc-300 text-xs transition-colors"
-              >
-                alex_dev (Dev)
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickSelect('dmitry_fe', 'developer')}
-                className="px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-teal-500/50 text-zinc-300 text-xs transition-colors"
-              >
-                dmitry_fe (Dev)
-              </button>
-            </div>
-          </div>
-
           {/* Submit */}
           <div className="flex items-center justify-end gap-2.5 pt-3.5 border-t border-zinc-800">
-            {currentUser && (
+            {!isMandatory && (
               <button
                 type="button"
                 onClick={handleClose}
@@ -209,9 +197,9 @@ export const AuthModal: React.FC = () => {
             )}
             <button
               type="submit"
-              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-500 hover:bg-teal-600 active:scale-95 text-white text-xs font-semibold shadow-md shadow-teal-500/20 transition-all"
+              className="flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-teal-500 hover:bg-teal-600 active:scale-95 text-white text-xs font-semibold shadow-md shadow-teal-500/20 transition-all w-full justify-center"
             >
-              <span>Сохранить профиль</span>
+              <span>{currentUser ? 'Сохранить изменения' : 'Войти в систему'}</span>
             </button>
           </div>
         </form>

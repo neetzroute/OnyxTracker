@@ -1,93 +1,173 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { User, UserRole } from '../types';
-import { storageManager } from '../services/storage/storageManager';
+import { User, UserRole, StoredUserCredential } from '../types';
+
+export const FIXED_ADMIN_PIN = '1337';
+export const ALLOWED_USERNAMES = ['NetzRoute', 'Avrin', 'Kirik'] as const;
 
 interface AuthContextType {
   currentUser: User | null;
   isAdmin: boolean;
   isDeveloper: boolean;
-  login: (nickname: string, role: UserRole, pin?: string) => boolean;
+  login: (
+    usernameInput: string,
+    passwordInput: string,
+    roleInput: UserRole,
+    adminPinInput?: string
+  ) => { success: boolean; message?: string };
   logout: () => void;
   verifyAdminPin: (pin: string) => boolean;
-  switchRole: (role: UserRole, pin?: string) => boolean;
+  isUserRegistered: (usernameInput: string) => boolean;
+  hasPasswordSet: (usernameInput: string) => boolean;
 }
 
-const USER_STORAGE_KEY = 'onyx_current_user_v1';
+const SESSION_KEY = 'onyx_current_user_session_v2';
+const CREDENTIALS_KEY = 'onyx_users_credentials_v2';
+
+const INITIAL_CREDENTIALS: Record<string, StoredUserCredential> = {
+  NetzRoute: { username: 'NetzRoute', password: null, role: 'admin' },
+  Avrin: { username: 'Avrin', password: null, role: 'developer' },
+  Kirik: { username: 'Kirik', password: null, role: 'developer' },
+};
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [currentUser, setCurrentUser] = useState<User | null>(() => {
+  // Load registered users store (or initialize with initial null passwords)
+  const [credentials, setCredentials] = useState<Record<string, StoredUserCredential>>(() => {
     try {
-      const saved = localStorage.getItem(USER_STORAGE_KEY);
+      const saved = localStorage.getItem(CREDENTIALS_KEY);
       if (saved) {
         return JSON.parse(saved);
       }
     } catch (e) {
+      console.warn('Failed to load user credentials store:', e);
+    }
+    localStorage.setItem(CREDENTIALS_KEY, JSON.stringify(INITIAL_CREDENTIALS));
+    return INITIAL_CREDENTIALS;
+  });
+
+  // Mandatory authentication: null by default if no active session in localStorage
+  const [currentUser, setCurrentUser] = useState<User | null>(() => {
+    try {
+      const saved = localStorage.getItem(SESSION_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        // Verify user is among allowed usernames
+        if (ALLOWED_USERNAMES.some((u) => u.toLowerCase() === parsed.nickname?.toLowerCase())) {
+          return parsed;
+        }
+      }
+    } catch (e) {
       console.warn('Failed to load user session:', e);
     }
-    // Default session for quick preview if not set
-    return {
-      nickname: 'azotik',
-      role: 'admin',
-      avatarColor: '#6366F1',
-    };
+    return null;
   });
 
   useEffect(() => {
     if (currentUser) {
-      localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(currentUser));
+      localStorage.setItem(SESSION_KEY, JSON.stringify(currentUser));
     } else {
-      localStorage.removeItem(USER_STORAGE_KEY);
+      localStorage.removeItem(SESSION_KEY);
     }
   }, [currentUser]);
 
   const verifyAdminPin = (enteredPin: string): boolean => {
-    const config = storageManager.getConfig();
-    const correctPin = config.adminPin || '1337';
-    return enteredPin.trim() === correctPin.trim();
+    return enteredPin.trim() === FIXED_ADMIN_PIN;
   };
 
-  const login = (nickname: string, role: UserRole, pin?: string): boolean => {
-    if (!nickname.trim()) return false;
+  const findAllowedUsername = (usernameInput: string): string | null => {
+    const trimmed = usernameInput.trim().toLowerCase();
+    const match = ALLOWED_USERNAMES.find((u) => u.toLowerCase() === trimmed);
+    return match || null;
+  };
 
-    if (role === 'admin' && pin !== undefined) {
-      if (!verifyAdminPin(pin)) {
-        return false;
+  const isUserRegistered = (usernameInput: string): boolean => {
+    return Boolean(findAllowedUsername(usernameInput));
+  };
+
+  const hasPasswordSet = (usernameInput: string): boolean => {
+    const canonical = findAllowedUsername(usernameInput);
+    if (!canonical) return false;
+    const cred = credentials[canonical];
+    return Boolean(cred && cred.password !== null && cred.password !== '');
+  };
+
+  const login = (
+    usernameInput: string,
+    passwordInput: string,
+    roleInput: UserRole,
+    adminPinInput?: string
+  ): { success: boolean; message?: string } => {
+    const canonical = findAllowedUsername(usernameInput);
+    if (!canonical) {
+      return {
+        success: false,
+        message: `Пользователь «${usernameInput}» не найден. Разрешённые логины: ${ALLOWED_USERNAMES.join(', ')}`,
+      };
+    }
+
+    const currentCred = credentials[canonical] || {
+      username: canonical,
+      password: null,
+      role: roleInput,
+    };
+
+    if (!passwordInput.trim()) {
+      return {
+        success: false,
+        message: 'Пожалуйста, введите пароль',
+      };
+    }
+
+    // First time password setup
+    if (currentCred.password === null || currentCred.password === '') {
+      currentCred.password = passwordInput.trim();
+      currentCred.role = roleInput;
+
+      const updatedCreds = {
+        ...credentials,
+        [canonical]: currentCred,
+      };
+      setCredentials(updatedCreds);
+      localStorage.setItem(CREDENTIALS_KEY, JSON.stringify(updatedCreds));
+    } else {
+      // Subsequent login: compare passwords
+      if (currentCred.password !== passwordInput.trim()) {
+        return {
+          success: false,
+          message: 'Неверный пароль для пользователя ' + canonical,
+        };
       }
     }
 
-    const colors = ['#6366F1', '#3B82F6', '#10B981', '#F59E0B', '#EC4899', '#8B5CF6'];
-    const randomColor = colors[Math.floor(Math.random() * colors.length)];
+    // Admin PIN check: fixed to 1337
+    if (roleInput === 'admin') {
+      if (!adminPinInput || !verifyAdminPin(adminPinInput)) {
+        return {
+          success: false,
+          message: 'Неверный код администратора! (Код: 1337)',
+        };
+      }
+    }
+
+    const colors: Record<string, string> = {
+      NetzRoute: '#38aafb',
+      Avrin: '#10b981',
+      Kirik: '#8b5cf6',
+    };
 
     const newUser: User = {
-      nickname: nickname.trim(),
-      role,
-      avatarColor: randomColor,
+      nickname: canonical,
+      role: roleInput,
+      avatarColor: colors[canonical] || '#38aafb',
     };
 
     setCurrentUser(newUser);
-    return true;
+    return { success: true };
   };
 
   const logout = () => {
     setCurrentUser(null);
-  };
-
-  const switchRole = (newRole: UserRole, pin?: string): boolean => {
-    if (!currentUser) return false;
-
-    if (newRole === 'admin' && pin !== undefined) {
-      if (!verifyAdminPin(pin)) {
-        return false;
-      }
-    }
-
-    setCurrentUser({
-      ...currentUser,
-      role: newRole,
-    });
-    return true;
   };
 
   return (
@@ -99,7 +179,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         login,
         logout,
         verifyAdminPin,
-        switchRole,
+        isUserRegistered,
+        hasPasswordSet,
       }}
     >
       {children}
