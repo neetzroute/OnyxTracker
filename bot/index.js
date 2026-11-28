@@ -12,7 +12,7 @@ const __dirname = path.dirname(__filename);
 dotenv.config({ path: path.join(__dirname, '.env') });
 
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
-const SUPABASE_URL = process.env.SUPABASE_URL || 'https://txabnyyvcazhavawltek.supabase.co';
+const SUPABASE_URL = process.env.SUPABASE_URL || 'https://txabnyyvoazhavawltek.supabase.co';
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY;
 const SITE_URL = process.env.SITE_URL || 'https://neetzroute.github.io/OnyxTracker/';
 

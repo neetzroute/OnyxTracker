@@ -34,7 +34,7 @@ cp bot/.env.example bot/.env
 Откройте `bot/.env` и укажите:
 ```env
 TELEGRAM_BOT_TOKEN=вставьте_токен_от_BotFather
-SUPABASE_URL=https://txabnyyvcazhavawltek.supabase.co
+SUPABASE_URL=https://txabnyyvoazhavawltek.supabase.co
 SUPABASE_ANON_KEY=ваш_supabase_anon_key
 SITE_URL=https://neetzroute.github.io/OnyxTracker/
 ```
