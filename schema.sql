@@ -28,8 +28,11 @@ create table if not exists public.tasks (
 create table if not exists public.users (
   username text primary key,
   password text,
-  role text not null default 'developer' check (role in ('admin', 'developer'))
+  role text not null default 'developer' check (role in ('admin', 'developer')),
+  telegram_chat_id text
 );
+
+alter table public.users add column if not exists telegram_chat_id text;
 
 -- Seed initial allowed users
 insert into public.users (username, password, role) values

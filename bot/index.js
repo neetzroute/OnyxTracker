@@ -1,0 +1,417 @@
+import { Bot } from 'grammy';
+import { createClient } from '@supabase/supabase-js';
+import dotenv from 'dotenv';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+// Load environment variables from .env
+dotenv.config({ path: path.join(__dirname, '.env') });
+
+const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
+const SUPABASE_URL = process.env.SUPABASE_URL || 'https://txabnyyvcazhavawltek.supabase.co';
+const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY;
+const SITE_URL = process.env.SITE_URL || 'https://neetzroute.github.io/OnyxTracker/';
+
+if (!BOT_TOKEN) {
+  console.error('❌ Ошибка: Переменная TELEGRAM_BOT_TOKEN не задана в bot/.env');
+  console.error('Создайте файл bot/.env по образцу bot/.env.example и укажите токен от @BotFather.');
+  process.exit(1);
+}
+
+if (!SUPABASE_KEY) {
+  console.error('❌ Ошибка: Переменная SUPABASE_ANON_KEY или SUPABASE_SERVICE_ROLE_KEY не задана в bot/.env');
+  process.exit(1);
+}
+
+// Bindings file for persistent storage
+const BINDINGS_FILE = path.join(__dirname, 'bindings.json');
+
+function loadBindings() {
+  try {
+    if (fs.existsSync(BINDINGS_FILE)) {
+      return JSON.parse(fs.readFileSync(BINDINGS_FILE, 'utf-8'));
+    }
+  } catch (e) {
+    console.error('Ошибка чтения bindings.json:', e);
+  }
+  return {}; // { username: chatId }
+}
+
+function saveBindings(bindings) {
+  try {
+    fs.writeFileSync(BINDINGS_FILE, JSON.stringify(bindings, null, 2), 'utf-8');
+  } catch (e) {
+    console.error('Ошибка записи bindings.json:', e);
+  }
+}
+
+let userBindings = loadBindings();
+
+// Supabase client
+const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
+
+// Telegram Bot instance
+const bot = new Bot(BOT_TOKEN);
+
+const PRIORITY_LABELS = {
+  urgent: '🔥 Срочно',
+  high: '⚡ Высокий',
+  medium: '🟡 Средний',
+  low: '⚪ Низкий',
+};
+
+const STATUS_LABELS = {
+  todo: '📋 К выполнению',
+  in_progress: '⏳ В работе',
+  review: '🔍 На проверке',
+  done: '✅ Завершено',
+};
+
+// Sync bindings with Supabase users table on startup
+async function syncBindingsFromCloud() {
+  try {
+    const { data, error } = await supabase.from('users').select('username, telegram_chat_id');
+    if (!error && data) {
+      let updated = false;
+      for (const row of data) {
+        if (row.telegram_chat_id && row.username) {
+          const canonical = row.username.trim();
+          if (userBindings[canonical] !== Number(row.telegram_chat_id)) {
+            userBindings[canonical] = Number(row.telegram_chat_id);
+            updated = true;
+          }
+        }
+      }
+      if (updated) {
+        saveBindings(userBindings);
+      }
+    }
+  } catch (err) {
+    // If telegram_chat_id column does not exist yet, local bindings.json handles it cleanly
+  }
+}
+
+// Bot Command: /start
+bot.command('start', async (ctx) => {
+  const currentUsername = Object.keys(userBindings).find((u) => userBindings[u] === ctx.chat.id);
+
+  let message = `👋 *Привет! Я бот системы Onyx Tracker.*\n\n`;
+  message += `Я буду моментально присылать тебе уведомления, когда для тебя создадут или назначат задачу в трекере.\n\n`;
+
+  if (currentUsername) {
+    message += `✅ Сейчас ты привязан как: *${currentUsername}*\n\n`;
+    message += `Команды:\n`;
+    message += `• /tasks — посмотреть твои активные задачи\n`;
+    message += `• /bind <логин> — сменить привязку аккаунта\n`;
+    message += `• /unbind — отвязать Telegram от аккаунта`;
+  } else {
+    message += `👉 *Чтобы привязать свой логин, отправь команду:*\n`;
+    message += `\`/bind твой_логин\`\n\n`;
+    message += `_Пример:_\n\`/bind Avrin\` или \`/bind Kirik\``;
+  }
+
+  await ctx.reply(message, { parse_mode: 'Markdown' });
+});
+
+// Bot Command: /bind <username>
+bot.command('bind', async (ctx) => {
+  const args = ctx.match?.trim();
+  if (!args) {
+    return ctx.reply('⚠️ Пожалуйста, укажите ваш логин на сайте.\nПример: `/bind Avrin`', {
+      parse_mode: 'Markdown',
+    });
+  }
+
+  const inputUsername = args;
+
+  // Verify against Supabase users table
+  try {
+    const { data: users } = await supabase.from('users').select('username');
+    let canonical = inputUsername;
+
+    if (users && users.length > 0) {
+      const match = users.find((u) => u.username.toLowerCase() === inputUsername.toLowerCase());
+      if (match) {
+        canonical = match.username;
+      }
+    }
+
+    userBindings[canonical] = ctx.chat.id;
+    saveBindings(userBindings);
+
+    // Save to Supabase users table if telegram_chat_id column exists
+    try {
+      await supabase
+        .from('users')
+        .update({ telegram_chat_id: String(ctx.chat.id) })
+        .ilike('username', canonical);
+    } catch {}
+
+    await ctx.reply(
+      `🎉 *Аккаунт успешно привязан!*\n\nПользователь: *${canonical}*\nЧат ID: \`${ctx.chat.id}\`\n\nКак только появится задача для тебя — я пришлю сообщение прямо сюда!`,
+      { parse_mode: 'Markdown' }
+    );
+  } catch (err) {
+    console.error('Ошибка привязки:', err);
+    userBindings[inputUsername] = ctx.chat.id;
+    saveBindings(userBindings);
+
+    await ctx.reply(
+      `✅ *Аккаунт ${inputUsername} привязан!*\nТеперь ты будешь получать уведомления.`,
+      { parse_mode: 'Markdown' }
+    );
+  }
+});
+
+// Bot Command: /unbind
+bot.command('unbind', async (ctx) => {
+  const boundUsernames = Object.keys(userBindings).filter((u) => userBindings[u] === ctx.chat.id);
+
+  if (boundUsernames.length === 0) {
+    return ctx.reply('У вас нет привязанных аккаунтов.');
+  }
+
+  for (const u of boundUsernames) {
+    delete userBindings[u];
+  }
+  saveBindings(userBindings);
+
+  await ctx.reply(`Успешно отвязано. Чтобы привязать снова, напишите \`/bind <логин>\``, {
+    parse_mode: 'Markdown',
+  });
+});
+
+// Bot Command: /tasks
+bot.command('tasks', async (ctx) => {
+  const currentUsername = Object.keys(userBindings).find((u) => userBindings[u] === ctx.chat.id);
+
+  if (!currentUsername) {
+    return ctx.reply('Сначала привяжите свой аккаунт через команду `/bind <логин>`', {
+      parse_mode: 'Markdown',
+    });
+  }
+
+  try {
+    const { data: tasks, error } = await supabase
+      .from('tasks')
+      .select('*')
+      .ilike('assignee_name', currentUsername)
+      .neq('status', 'done')
+      .order('numeric_id', { ascending: false });
+
+    if (error || !tasks || tasks.length === 0) {
+      return ctx.reply(`🏖 У вас нет активных задач в Onyx Tracker! Все выполнено.`);
+    }
+
+    let text = `📋 *Активные задачи для ${currentUsername}* (${tasks.length}):\n\n`;
+
+    tasks.forEach((t) => {
+      const p = PRIORITY_LABELS[t.priority] || t.priority;
+      const s = STATUS_LABELS[t.status] || t.status;
+      text += `• *TASK-${t.numeric_id}*: ${t.title}\n`;
+      text += `  └ ${s} | ${p}\n`;
+    });
+
+    text += `\n🔗 [Открыть доску в браузере](${SITE_URL})`;
+
+    await ctx.reply(text, { parse_mode: 'Markdown', disable_web_page_preview: true });
+  } catch (err) {
+    await ctx.reply('Ошибка получения задач из базы.');
+  }
+});
+
+// Notification dispatcher
+async function notifyAssignee(task, reason = 'new') {
+  if (!task || !task.assignee_name) return;
+
+  const targetName = Object.keys(userBindings).find(
+    (name) => name.toLowerCase() === task.assignee_name.toLowerCase()
+  );
+
+  const chatId = targetName ? userBindings[targetName] : null;
+
+  if (!chatId) {
+    console.log(`[BOT] Пользователь ${task.assignee_name} не привязал Telegram. Пропускаем.`);
+    return;
+  }
+
+  const priorityLabel = PRIORITY_LABELS[task.priority] || task.priority;
+  const statusLabel = STATUS_LABELS[task.status] || task.status;
+  const tagsStr = task.tags && task.tags.length > 0 ? task.tags.map((t) => `#${t}`).join(' ') : '—';
+
+  let titleText = '🚀 *Новая задача в разработке!*';
+  if (reason === 'reassigned') {
+    titleText = '⚡ *Вам передали задачу!*';
+  } else if (reason === 'status') {
+    titleText = '🔄 *Статус задачи обновлен!*';
+  }
+
+  const message = `${titleText}\n
+📌 *TASK-${task.numeric_id}: ${task.title}*
+${task.description ? `_${task.description.slice(0, 150)}${task.description.length > 150 ? '...' : ''}_\n` : ''}
+⚡ *Приоритет:* ${priorityLabel}
+🎯 *Статус:* ${statusLabel}
+👤 *Поставил:* ${task.creator_name || 'Тимлид'}
+🏷 *Теги:* ${tagsStr}
+
+🔗 [Открыть в Onyx Tracker](${SITE_URL})`;
+
+  try {
+    await bot.api.sendMessage(chatId, message, {
+      parse_mode: 'Markdown',
+      disable_web_page_preview: true,
+    });
+    console.log(`[BOT] ✅ Уведомление по TASK-${task.numeric_id} успешно отправлено для ${task.assignee_name}`);
+  } catch (err) {
+    console.error(`[BOT] ❌ Ошибка отправки сообщения в Telegram (chatId: ${chatId}):`, err.message);
+  }
+}
+
+// Track seen task IDs in memory to avoid duplicate alerts
+const processedTasks = new Map(); // taskId -> { assignee, status }
+
+async function setupRealtimeListener() {
+  console.log('[BOT] Запуск прослушивания Supabase Realtime...');
+
+  // Pre-load recent active tasks
+  try {
+    const { data: initialTasks } = await supabase
+      .from('tasks')
+      .select('id, numeric_id, title, status, priority, assignee_name, creator_name, description, tags')
+      .order('updated_at', { ascending: false })
+      .limit(50);
+
+    if (initialTasks) {
+      initialTasks.forEach((t) => {
+        processedTasks.set(t.id, {
+          assignee: t.assignee_name,
+          status: t.status,
+        });
+      });
+      console.log(`[BOT] Загружено ${initialTasks.length} актуальных задач в кэш`);
+    }
+  } catch (e) {
+    console.error('[BOT] Ошибка инициализации кэша:', e);
+  }
+
+  // Subscribe to real-time events on tasks table
+  supabase
+    .channel('bot-tasks-listener')
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'tasks' },
+      async (payload) => {
+        try {
+          if (payload.eventType === 'INSERT') {
+            const task = payload.new;
+            console.log(`[REALTIME] Создана новая задача TASK-${task.numeric_id}: "${task.title}"`);
+            processedTasks.set(task.id, {
+              assignee: task.assignee_name,
+              status: task.status,
+            });
+
+            if (task.assignee_name) {
+              await notifyAssignee(task, 'new');
+            }
+          } else if (payload.eventType === 'UPDATE') {
+            const task = payload.new;
+            const prev = processedTasks.get(task.id);
+
+            const isNewAssignee = task.assignee_name && (!prev || prev.assignee !== task.assignee_name);
+            const isStatusChangedToWork =
+              task.assignee_name &&
+              prev &&
+              prev.status !== task.status &&
+              task.status === 'in_progress';
+
+            processedTasks.set(task.id, {
+              assignee: task.assignee_name,
+              status: task.status,
+            });
+
+            if (isNewAssignee) {
+              console.log(`[REALTIME] Задача TASK-${task.numeric_id} переназначена на ${task.assignee_name}`);
+              await notifyAssignee(task, 'reassigned');
+            } else if (isStatusChangedToWork) {
+              console.log(`[REALTIME] Задача TASK-${task.numeric_id} переведена в работу`);
+              await notifyAssignee(task, 'status');
+            }
+          }
+        } catch (err) {
+          console.error('[REALTIME] Ошибка обработки события:', err);
+        }
+      }
+    )
+    .subscribe((status) => {
+      console.log(`[BOT] Статус подписки Supabase Realtime: ${status}`);
+    });
+}
+
+// Fallback polling every 20 seconds (ensures reliability even if WebSocket disconnects)
+async function startPollingFallback() {
+  setInterval(async () => {
+    try {
+      const { data: recentTasks } = await supabase
+        .from('tasks')
+        .select('*')
+        .order('updated_at', { ascending: false })
+        .limit(20);
+
+      if (!recentTasks) return;
+
+      for (const task of recentTasks) {
+        if (!processedTasks.has(task.id)) {
+          // New task discovered via polling
+          processedTasks.set(task.id, {
+            assignee: task.assignee_name,
+            status: task.status,
+          });
+          if (task.assignee_name) {
+            console.log(`[POLL] Обнаружена новая задача TASK-${task.numeric_id} для ${task.assignee_name}`);
+            await notifyAssignee(task, 'new');
+          }
+        } else {
+          const prev = processedTasks.get(task.id);
+          if (task.assignee_name && prev.assignee !== task.assignee_name) {
+            processedTasks.set(task.id, {
+              assignee: task.assignee_name,
+              status: task.status,
+            });
+            console.log(`[POLL] Задача TASK-${task.numeric_id} назначена на ${task.assignee_name}`);
+            await notifyAssignee(task, 'reassigned');
+          }
+        }
+      }
+    } catch (err) {
+      // Ignore polling errors
+    }
+  }, 20000);
+}
+
+// Start everything
+async function main() {
+  console.log('🤖 Запуск Onyx Tracker Telegram Bot...');
+
+  await syncBindingsFromCloud();
+  console.log(`[BOT] Загружено привязок пользователей: ${Object.keys(userBindings).length}`);
+
+  await setupRealtimeListener();
+  startPollingFallback();
+
+  bot.catch((err) => {
+    console.error('[BOT ERROR]', err);
+  });
+
+  bot.start({
+    onStart: (botInfo) => {
+      console.log(`✅ Бот успешно запущен как @${botInfo.username}`);
+      console.log(`Сайт трекера: ${SITE_URL}`);
+    },
+  });
+}
+
+main().catch(console.error);
