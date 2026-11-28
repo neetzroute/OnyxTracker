@@ -1,5 +1,6 @@
 import { Bot } from 'grammy';
 import { createClient } from '@supabase/supabase-js';
+import WebSocket from 'ws';
 import dotenv from 'dotenv';
 import fs from 'fs';
 import path from 'path';
@@ -51,8 +52,12 @@ function saveBindings(bindings) {
 
 let userBindings = loadBindings();
 
-// Supabase client
-const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
+// Supabase client (with WebSocket support for all Node.js versions 18+)
+const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
+  realtime: {
+    transport: WebSocket,
+  },
+});
 
 // Telegram Bot instance (supports custom API root or reverse proxy if needed)
 const clientConfig = {};
