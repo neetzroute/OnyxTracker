@@ -106,40 +106,68 @@ bot.command('start', async (ctx) => {
     message += `✅ Сейчас ты привязан как: *${currentUsername}*\n\n`;
     message += `Команды:\n`;
     message += `• /tasks — посмотреть твои активные задачи\n`;
-    message += `• /bind <логин> — сменить привязку аккаунта\n`;
+    message += `• /bind <логин> <пароль> — сменить привязку аккаунта\n`;
     message += `• /unbind — отвязать Telegram от аккаунта`;
   } else {
-    message += `👉 *Чтобы привязать свой логин, отправь команду:*\n`;
-    message += `\`/bind твой_логин\`\n\n`;
-    message += `_Пример:_\n\`/bind Avrin\` или \`/bind Kirik\``;
+    message += `👉 *Чтобы привязать свой аккаунт, отправь команду:*\n`;
+    message += `\`/bind <логин> <пароль>\`\n\n`;
+    message += `_Пример:_\n\`/bind Avrin mypass123\`\n\n`;
+    message += `🔒 _Для безопасности бот сразу удалит твоё сообщение с паролем из чата._`;
   }
 
   await ctx.reply(message, { parse_mode: 'Markdown' });
 });
 
-// Bot Command: /bind <username>
+// Bot Command: /bind <username> <password>
 bot.command('bind', async (ctx) => {
-  const args = ctx.match?.trim();
-  if (!args) {
-    return ctx.reply('⚠️ Пожалуйста, укажите ваш логин на сайте.\nПример: `/bind Avrin`', {
+  // Try to delete user message with password for privacy
+  try {
+    await ctx.deleteMessage();
+  } catch {}
+
+  const rawArgs = ctx.match?.trim();
+  if (!rawArgs) {
+    return ctx.reply('⚠️ Пожалуйста, укажите логин и пароль.\nФормат: `/bind <логин> <пароль>`\nПример: `/bind Avrin 12345`', {
       parse_mode: 'Markdown',
     });
   }
 
-  const inputUsername = args;
+  const parts = rawArgs.split(/\s+/);
+  if (parts.length < 2) {
+    return ctx.reply('⚠️ Вы не указали пароль!\nФормат: `/bind <логин> <пароль>`\nПример: `/bind Avrin 12345`', {
+      parse_mode: 'Markdown',
+    });
+  }
 
-  // Verify against Supabase users table
+  const inputUsername = parts[0].trim();
+  const inputPassword = parts.slice(1).join(' ').trim();
+
   try {
-    const { data: users } = await supabase.from('users').select('username');
-    let canonical = inputUsername;
+    const { data: userRow, error } = await supabase
+      .from('users')
+      .select('username, password, role')
+      .ilike('username', inputUsername)
+      .maybeSingle();
 
-    if (users && users.length > 0) {
-      const match = users.find((u) => u.username.toLowerCase() === inputUsername.toLowerCase());
-      if (match) {
-        canonical = match.username;
-      }
+    if (error || !userRow) {
+      return ctx.reply(`❌ Пользователь «*${inputUsername}*» не найден в системе Onyx Tracker.\nУбедитесь, что логин написан правильно.`, {
+        parse_mode: 'Markdown',
+      });
     }
 
+    if (!userRow.password) {
+      return ctx.reply(`⚠️ Для пользователя *${userRow.username}* ещё не установлен пароль на сайте.\nСначала зайдите один раз на сайт трекера, введите ваш логин и задайте пароль!`, {
+        parse_mode: 'Markdown',
+      });
+    }
+
+    if (userRow.password !== inputPassword) {
+      return ctx.reply(`❌ *Неверный пароль* для пользователя *${userRow.username}*!\nПроверьте пароль и повторите попытку.`, {
+        parse_mode: 'Markdown',
+      });
+    }
+
+    const canonical = userRow.username;
     userBindings[canonical] = ctx.chat.id;
     saveBindings(userBindings);
 
@@ -148,22 +176,16 @@ bot.command('bind', async (ctx) => {
       await supabase
         .from('users')
         .update({ telegram_chat_id: String(ctx.chat.id) })
-        .ilike('username', canonical);
+        .eq('username', canonical);
     } catch {}
 
     await ctx.reply(
-      `🎉 *Аккаунт успешно привязан!*\n\nПользователь: *${canonical}*\nЧат ID: \`${ctx.chat.id}\`\n\nКак только появится задача для тебя — я пришлю сообщение прямо сюда!`,
+      `🎉 *Аккаунт успешно подтверждён и привязан!*\n\n👤 Пользователь: *${canonical}*\n🔒 Пароль: *верный* (исходное сообщение удалено для безопасности)\n💬 Telegram ID: \`${ctx.chat.id}\`\n\nТеперь при появлении или назначении новой задачи для тебя сюда моментально придёт уведомление!`,
       { parse_mode: 'Markdown' }
     );
   } catch (err) {
     console.error('Ошибка привязки:', err);
-    userBindings[inputUsername] = ctx.chat.id;
-    saveBindings(userBindings);
-
-    await ctx.reply(
-      `✅ *Аккаунт ${inputUsername} привязан!*\nТеперь ты будешь получать уведомления.`,
-      { parse_mode: 'Markdown' }
-    );
+    await ctx.reply(`❌ Произошла ошибка при проверке учетных данных: ${err.message}`);
   }
 });
 
