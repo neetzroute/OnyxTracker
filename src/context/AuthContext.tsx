@@ -9,12 +9,17 @@ interface AuthContextType {
   currentUser: User | null;
   isAdmin: boolean;
   isDeveloper: boolean;
+  registeredUsers: StoredUserCredential[];
   login: (
     usernameInput: string,
     passwordInput: string,
     roleInput: UserRole,
     adminPinInput?: string
   ) => { success: boolean; message?: string };
+  registerUser: (
+    newUsername: string,
+    role?: UserRole
+  ) => Promise<{ success: boolean; message?: string }>;
   logout: () => void;
   verifyAdminPin: (pin: string) => boolean;
   isUserRegistered: (usernameInput: string) => boolean;
@@ -64,6 +69,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return null;
   });
 
+  const findAllowedUsername = (usernameInput: string): string | null => {
+    const trimmed = usernameInput.trim().toLowerCase();
+    const fromCreds = Object.keys(credentials).find((u) => u.toLowerCase() === trimmed);
+    if (fromCreds) return fromCreds;
+
+    const match = ALLOWED_USERNAMES.find((u) => u.toLowerCase() === trimmed);
+    return match || null;
+  };
+
   // Sync user credentials with Supabase if connected
   useEffect(() => {
     const supabase = storageManager.getSupabaseClient();
@@ -76,10 +90,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setCredentials((prev) => {
               const map: Record<string, StoredUserCredential> = { ...prev };
               data.forEach((row: any) => {
-                const canonical = findAllowedUsername(row.username);
-                if (canonical) {
-                  map[canonical] = {
-                    username: canonical,
+                if (row.username) {
+                  map[row.username] = {
+                    username: row.username,
                     password: row.password || null,
                     role: row.role || 'developer',
                   };
@@ -90,6 +103,47 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             });
           }
         });
+
+      // Realtime subscription for users
+      const channel = supabase
+        .channel('public:users')
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'users' },
+          (payload: any) => {
+            const row = payload.new || payload.old;
+            if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
+              if (row && row.username) {
+                setCredentials((prev) => {
+                  const updated = {
+                    ...prev,
+                    [row.username]: {
+                      username: row.username,
+                      password: row.password || null,
+                      role: row.role || 'developer',
+                    },
+                  };
+                  localStorage.setItem(CREDENTIALS_KEY, JSON.stringify(updated));
+                  return updated;
+                });
+              }
+            } else if (payload.eventType === 'DELETE') {
+              if (row && row.username) {
+                setCredentials((prev) => {
+                  const copy = { ...prev };
+                  delete copy[row.username];
+                  localStorage.setItem(CREDENTIALS_KEY, JSON.stringify(copy));
+                  return copy;
+                });
+              }
+            }
+          }
+        )
+        .subscribe();
+
+      return () => {
+        supabase.removeChannel(channel);
+      };
     }
   }, []);
 
@@ -105,10 +159,46 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return enteredPin.trim() === FIXED_ADMIN_PIN;
   };
 
-  const findAllowedUsername = (usernameInput: string): string | null => {
-    const trimmed = usernameInput.trim().toLowerCase();
-    const match = ALLOWED_USERNAMES.find((u) => u.toLowerCase() === trimmed);
-    return match || null;
+  const registerUser = async (
+    newUsername: string,
+    role: UserRole = 'developer'
+  ): Promise<{ success: boolean; message?: string }> => {
+    const clean = newUsername.trim();
+    if (!clean) {
+      return { success: false, message: 'Укажите никнейм пользователя' };
+    }
+
+    const existing = findAllowedUsername(clean);
+    if (existing) {
+      return { success: false, message: `Пользователь «${existing}» уже зарегистрирован` };
+    }
+
+    const newCred: StoredUserCredential = {
+      username: clean,
+      password: null,
+      role,
+    };
+
+    const updated = {
+      ...credentials,
+      [clean]: newCred,
+    };
+    setCredentials(updated);
+    localStorage.setItem(CREDENTIALS_KEY, JSON.stringify(updated));
+
+    const supabase = storageManager.getSupabaseClient();
+    if (supabase) {
+      const { error } = await supabase.from('users').insert({
+        username: clean,
+        password: null,
+        role,
+      });
+      if (error) {
+        return { success: false, message: `Ошибка Supabase: ${error.message}` };
+      }
+    }
+
+    return { success: true };
   };
 
   const isUserRegistered = (usernameInput: string): boolean => {
@@ -218,7 +308,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         currentUser,
         isAdmin: currentUser?.role === 'admin',
         isDeveloper: currentUser?.role === 'developer',
+        registeredUsers: Object.values(credentials),
         login,
+        registerUser,
         logout,
         verifyAdminPin,
         isUserRegistered,
