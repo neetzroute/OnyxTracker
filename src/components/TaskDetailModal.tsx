@@ -312,7 +312,7 @@ export const TaskDetailModal: React.FC = () => {
                   {isAdmin ? (
                     <input
                       type="text"
-                      placeholder="NetzRoute / Avrin / Kirik"
+                      placeholder="Имя разработчика"
                       defaultValue={selectedTask.assignee_name || ''}
                       onBlur={(e) => updateTask(selectedTask.id, { assignee_name: e.target.value.trim() || null })}
                       onKeyDown={(e) => {

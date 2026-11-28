@@ -5,7 +5,7 @@ import { UserRole } from '../types';
 import { useTasks } from '../context/TaskContext';
 
 export const AuthModal: React.FC = () => {
-  const { currentUser, login, hasPasswordSet } = useAuth();
+  const { currentUser, login, hasPasswordSet, isUserRegistered } = useAuth();
   const { isAuthModalOpen, setIsAuthModalOpen } = useTasks();
 
   const [nickname, setNickname] = useState(currentUser?.nickname || '');
@@ -26,7 +26,8 @@ export const AuthModal: React.FC = () => {
     setError(null);
   };
 
-  const isPasswordAlreadySet = nickname.trim() ? hasPasswordSet(nickname) : false;
+  const isRegistered = nickname.trim() ? isUserRegistered(nickname) : false;
+  const isPasswordAlreadySet = isRegistered ? hasPasswordSet(nickname) : false;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -81,13 +82,10 @@ export const AuthModal: React.FC = () => {
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
           {/* Username selection / input */}
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label className="font-semibold text-zinc-300">Логин пользователя</label>
-              <span className="text-[11px] text-zinc-500">Доступ: {ALLOWED_USERNAMES.join(', ')}</span>
-            </div>
+            <label className="font-semibold text-zinc-300">Логин пользователя</label>
             <input
               type="text"
-              placeholder="NetzRoute / Avrin / Kirik"
+              placeholder="Введите логин"
               value={nickname}
               onChange={(e) => {
                 setNickname(e.target.value);
@@ -99,29 +97,24 @@ export const AuthModal: React.FC = () => {
             />
           </div>
 
-          {/* Password field with dynamic hint */}
+          {/* Password field */}
           <div className="space-y-1.5">
             <label className="font-semibold text-zinc-300 flex items-center justify-between">
               <span>Пароль</span>
-              {nickname.trim() && (
+              {isRegistered && !isPasswordAlreadySet && (
                 <span className="text-[11px] font-normal text-teal-400">
-                  {isPasswordAlreadySet ? 'Пароль сохранён в базе' : 'Первый вход: пароль будет сохранён'}
+                  Первый вход: пароль будет сохранён
                 </span>
               )}
             </label>
             <input
               type="password"
-              placeholder={isPasswordAlreadySet ? 'Введите ваш пароль' : 'Придумайте пароль для первого входа'}
+              placeholder="Введите пароль"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-teal-500"
               required
             />
-            {nickname.trim() && !isPasswordAlreadySet && (
-              <p className="text-[11px] text-zinc-400">
-                Для пользователя <strong>{nickname}</strong> пароль ещё не установлен. Введённый пароль автоматически закрепится за вами.
-              </p>
-            )}
           </div>
 
           {/* Role selection */}

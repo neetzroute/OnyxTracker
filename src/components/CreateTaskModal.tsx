@@ -136,7 +136,7 @@ export const CreateTaskModal: React.FC = () => {
               <label className="font-semibold text-zinc-300">Исполнитель (никнейм)</label>
               <input
                 type="text"
-                placeholder="NetzRoute / Avrin / Kirik"
+                placeholder="Имя разработчика"
                 value={assigneeName}
                 onChange={(e) => setAssigneeName(e.target.value)}
                 className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-teal-500"

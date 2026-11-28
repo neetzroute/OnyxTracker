@@ -102,7 +102,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!canonical) {
       return {
         success: false,
-        message: `Пользователь «${usernameInput}» не найден. Разрешённые логины: ${ALLOWED_USERNAMES.join(', ')}`,
+        message: 'Неверный логин или пароль',
       };
     }
 
