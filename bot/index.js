@@ -54,8 +54,15 @@ let userBindings = loadBindings();
 // Supabase client
 const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
 
-// Telegram Bot instance
-const bot = new Bot(BOT_TOKEN);
+// Telegram Bot instance (supports custom API root or reverse proxy if needed)
+const clientConfig = {};
+if (process.env.TELEGRAM_API_ROOT) {
+  clientConfig.apiRoot = process.env.TELEGRAM_API_ROOT;
+}
+
+const bot = new Bot(BOT_TOKEN, {
+  client: clientConfig,
+});
 
 const PRIORITY_LABELS = {
   urgent: '🔥 Срочно',
