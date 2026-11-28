@@ -23,10 +23,9 @@ export const App: React.FC = () => {
     setIsAuthModalOpen,
   } = useTasks();
 
-  // Global hotkeys (Linear / GitHub Issues style)
+  // Global hotkeys
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't trigger shortcuts if user is typing in an input or textarea
       const target = e.target as HTMLElement;
       const isInput =
         target.tagName === 'INPUT' ||
@@ -80,15 +79,15 @@ export const App: React.FC = () => {
   ]);
 
   return (
-    <div className="min-h-screen bg-onyx-950 text-onyx-200 flex flex-col font-sans">
+    <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col font-sans">
       <Header />
       <FilterBar />
 
-      <main className="flex-1">
+      <main className="flex-1 pb-16">
         {loading ? (
           <div className="flex flex-col items-center justify-center py-24 gap-3">
-            <Loader2 className="w-6 h-6 text-indigo-500 animate-spin" />
-            <p className="text-xs text-onyx-500 font-mono">Синхронизация задач...</p>
+            <Loader2 className="w-6 h-6 text-teal-400 animate-spin" />
+            <p className="text-xs text-zinc-500">Загрузка задач...</p>
           </div>
         ) : viewMode === 'board' ? (
           <KanbanBoard />

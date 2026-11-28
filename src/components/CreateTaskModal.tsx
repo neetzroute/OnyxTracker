@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { Plus, X, Tag, UserCheck, AlertTriangle, Sparkles } from 'lucide-react';
+import { Plus, X } from 'lucide-react';
 import { useTasks } from '../context/TaskContext';
 import { TaskPriority } from '../types';
 
 export const CreateTaskModal: React.FC = () => {
-  const { isCreateModalOpen, setIsCreateModalOpen, createTask, tasks } = useTasks();
+  const { isCreateModalOpen, setIsCreateModalOpen, createTask } = useTasks();
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -57,28 +57,27 @@ export const CreateTaskModal: React.FC = () => {
     }
   };
 
-  // Popular default tag suggestions
   const defaultSuggestions = ['Backend', 'Frontend', 'Bot', 'Plugin', 'Bug', 'Feature', 'Security'];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fade-in">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl bg-onyx-900 border border-onyx-800 rounded-2xl shadow-2xl p-6 space-y-5 animate-scale-in"
+        className="w-full max-w-xl bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl p-6 space-y-5 animate-scale-in"
       >
-        <div className="flex items-center justify-between border-b border-onyx-800 pb-3">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
+        <div className="flex items-center justify-between border-b border-zinc-800 pb-3.5">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-teal-500/10 border border-teal-500/20 flex items-center justify-center text-teal-400">
               <Plus className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-white">Новая задача</h2>
-              <span className="text-xs text-onyx-400">Добавить задачу в трекер команды</span>
+              <h2 className="text-base font-bold text-white font-manrope">Новая задача</h2>
+              <span className="text-xs text-zinc-400">Добавление задачи в трекер команды</span>
             </div>
           </div>
           <button
             onClick={handleClose}
-            className="p-1 rounded-lg text-onyx-400 hover:text-white hover:bg-onyx-800 transition-colors"
+            className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-850 transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -86,77 +85,77 @@ export const CreateTaskModal: React.FC = () => {
 
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
           {/* Title */}
-          <div className="space-y-1">
-            <label className="font-medium text-onyx-300">
+          <div className="space-y-1.5">
+            <label className="font-semibold text-zinc-300">
               Заголовок задачи <span className="text-rose-400">*</span>
             </label>
             <input
               type="text"
-              placeholder="Например: Добавить экспорт отчётов в PDF"
+              placeholder="Например: Разработать новый плагин авторизации"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="w-full bg-onyx-950 border border-onyx-800 rounded-xl px-3.5 py-2 text-xs text-white placeholder-onyx-600 focus:outline-none focus:border-indigo-500"
+              className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-teal-500 font-manrope"
               autoFocus
               required
             />
           </div>
 
           {/* Description */}
-          <div className="space-y-1">
-            <label className="font-medium text-onyx-300">
+          <div className="space-y-1.5">
+            <label className="font-semibold text-zinc-300">
               Подробное описание (Markdown поддерживается)
             </label>
             <textarea
               rows={4}
-              placeholder="### Требования&#10;- [ ] Реализовать метод API&#10;- [ ] Протестировать на стажировке"
+              placeholder="Подробности, требования, чек-лист..."
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="w-full bg-onyx-950 border border-onyx-800 rounded-xl px-3.5 py-2 text-xs font-mono text-onyx-200 placeholder-onyx-600 focus:outline-none focus:border-indigo-500"
+              className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs font-mono text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-teal-500"
             />
           </div>
 
           {/* Priority & Assignee Row */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="font-medium text-onyx-300">Приоритет</label>
+            <div className="space-y-1.5">
+              <label className="font-semibold text-zinc-300">Приоритет</label>
               <select
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as TaskPriority)}
-                className="w-full bg-onyx-950 border border-onyx-800 rounded-xl px-3 py-2 text-xs text-onyx-200 focus:outline-none focus:border-indigo-500 cursor-pointer"
+                className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-200 focus:outline-none focus:border-teal-500 cursor-pointer"
               >
-                <option value="urgent">Срочный (Urgent)</option>
-                <option value="high">Высокий (High)</option>
-                <option value="medium">Средний (Medium)</option>
-                <option value="low">Низкий (Low)</option>
+                <option value="urgent">Срочный</option>
+                <option value="high">Высокий</option>
+                <option value="medium">Средний</option>
+                <option value="low">Низкий</option>
               </select>
             </div>
 
-            <div className="space-y-1">
-              <label className="font-medium text-onyx-300">Исполнитель (никнейм)</label>
+            <div className="space-y-1.5">
+              <label className="font-semibold text-zinc-300">Исполнитель (никнейм)</label>
               <input
                 type="text"
                 placeholder="Оставить пустым или имя разработчика"
                 value={assigneeName}
                 onChange={(e) => setAssigneeName(e.target.value)}
-                className="w-full bg-onyx-950 border border-onyx-800 rounded-xl px-3 py-2 text-xs text-onyx-200 placeholder-onyx-600 focus:outline-none focus:border-indigo-500"
+                className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-teal-500"
               />
             </div>
           </div>
 
           {/* Tags */}
-          <div className="space-y-1.5">
-            <label className="font-medium text-onyx-300">Теги и категории</label>
+          <div className="space-y-2">
+            <label className="font-semibold text-zinc-300">Теги и категории</label>
             <div className="flex flex-wrap items-center gap-1.5 mb-2">
               {tags.map((tag) => (
                 <span
                   key={tag}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-onyx-800 border border-onyx-700 text-onyx-300 font-mono text-[11px]"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-zinc-850 border border-zinc-750 text-zinc-300 text-xs"
                 >
                   #{tag}
                   <button
                     type="button"
                     onClick={() => handleRemoveTag(tag)}
-                    className="text-onyx-500 hover:text-rose-400"
+                    className="text-zinc-500 hover:text-rose-400"
                   >
                     <X className="w-3 h-3" />
                   </button>
@@ -174,20 +173,19 @@ export const CreateTaskModal: React.FC = () => {
                       handleAddTag();
                     }
                   }}
-                  className="w-28 bg-onyx-950 border border-onyx-800 rounded-lg px-2 py-1 text-[11px] text-onyx-200 focus:outline-none focus:border-indigo-500"
+                  className="w-28 bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1 text-xs text-zinc-200 focus:outline-none focus:border-teal-500"
                 />
                 <button
                   type="button"
                   onClick={handleAddTag}
-                  className="px-2 py-1 bg-onyx-800 hover:bg-onyx-700 text-onyx-300 rounded-lg text-[11px]"
+                  className="px-2.5 py-1 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-lg text-xs"
                 >
                   +
                 </button>
               </div>
             </div>
 
-            {/* Popular quick tags */}
-            <div className="flex flex-wrap items-center gap-1 pt-1 text-[10px] text-onyx-500">
+            <div className="flex flex-wrap items-center gap-1 text-[11px] text-zinc-500">
               <span>Быстрые теги:</span>
               {defaultSuggestions.map((s) => (
                 <button
@@ -196,7 +194,7 @@ export const CreateTaskModal: React.FC = () => {
                   onClick={() => {
                     if (!tags.includes(s)) setTags([...tags, s]);
                   }}
-                  className="px-1.5 py-0.5 rounded bg-onyx-950 border border-onyx-850 hover:border-onyx-700 hover:text-onyx-300 transition-colors"
+                  className="px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 hover:border-zinc-700 hover:text-zinc-300 transition-colors"
                 >
                   +{s}
                 </button>
@@ -205,18 +203,18 @@ export const CreateTaskModal: React.FC = () => {
           </div>
 
           {/* Footer Actions */}
-          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-onyx-800/80">
+          <div className="flex items-center justify-end gap-2.5 pt-3.5 border-t border-zinc-800">
             <button
               type="button"
               onClick={handleClose}
-              className="px-3.5 py-2 rounded-xl bg-onyx-800 hover:bg-onyx-700 text-onyx-300 text-xs font-medium transition-colors"
+              className="px-4 py-2 rounded-xl bg-zinc-850 hover:bg-zinc-800 text-zinc-300 text-xs font-medium transition-colors"
             >
               Отмена
             </button>
             <button
               type="submit"
               disabled={loading || !title.trim()}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-lg shadow-indigo-600/30 transition-all active:scale-95 disabled:opacity-50"
+              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-500 hover:bg-teal-600 active:scale-95 text-white text-xs font-semibold shadow-md shadow-teal-500/20 transition-all disabled:opacity-50"
             >
               <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
               <span>{loading ? 'Создание...' : 'Создать задачу'}</span>

@@ -8,7 +8,6 @@ import {
   Play,
   CheckCircle2,
   RotateCcw,
-  User as UserIcon,
   Link as LinkIcon,
   MoreVertical,
   Trash2,
@@ -77,35 +76,29 @@ export const TaskCard: React.FC<TaskCardProps> = ({ task }) => {
     }
   };
 
-  // Priority badge styling
   const priorityConfig: Record<
     TaskPriority,
-    { label: string; bg: string; text: string; dot: string; pulse?: boolean }
+    { label: string; badge: string; dot: string }
   > = {
     urgent: {
-      label: 'Urgent',
-      bg: 'bg-rose-950/40 border-rose-800/60',
-      text: 'text-rose-400',
-      dot: 'bg-rose-500',
-      pulse: true,
+      label: 'Срочно',
+      badge: 'bg-rose-500/10 text-rose-400 border-rose-500/20',
+      dot: 'bg-rose-400',
     },
     high: {
-      label: 'High',
-      bg: 'bg-amber-950/40 border-amber-800/60',
-      text: 'text-amber-400',
+      label: 'Высокий',
+      badge: 'bg-amber-500/10 text-amber-400 border-amber-500/20',
       dot: 'bg-amber-400',
     },
     medium: {
-      label: 'Medium',
-      bg: 'bg-blue-950/40 border-blue-800/60',
-      text: 'text-blue-400',
-      dot: 'bg-blue-400',
+      label: 'Средний',
+      badge: 'bg-teal-500/10 text-teal-400 border-teal-500/20',
+      dot: 'bg-teal-400',
     },
     low: {
-      label: 'Low',
-      bg: 'bg-onyx-800/80 border-onyx-700/60',
-      text: 'text-onyx-400',
-      dot: 'bg-onyx-500',
+      label: 'Низкий',
+      badge: 'bg-zinc-800 text-zinc-400 border-zinc-700/60',
+      dot: 'bg-zinc-500',
     },
   };
 
@@ -115,71 +108,65 @@ export const TaskCard: React.FC<TaskCardProps> = ({ task }) => {
   return (
     <div
       onClick={() => setSelectedTaskId(task.id)}
-      className="group relative bg-onyx-900/90 hover:bg-onyx-850 border border-onyx-800/80 hover:border-onyx-700 rounded-xl p-3.5 transition-all duration-200 cursor-pointer shadow-sm hover:shadow-md flex flex-col justify-between"
+      className="group relative bg-zinc-900/80 hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-700 rounded-xl p-4 transition-all duration-150 cursor-pointer shadow-sm flex flex-col justify-between"
     >
       <div>
-        {/* Top Header: ID & Priority & Menu */}
-        <div className="flex items-center justify-between gap-2 mb-2">
+        {/* Header: ID, Priority, More menu */}
+        <div className="flex items-center justify-between gap-2 mb-2.5">
           <div className="flex items-center gap-2">
-            <span className="font-mono text-xs font-semibold text-onyx-400 group-hover:text-indigo-400 transition-colors">
+            <span className="font-mono text-xs font-semibold text-zinc-400 group-hover:text-teal-400 transition-colors">
               {task.id}
             </span>
             <span
-              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border ${prio.bg} ${prio.text}`}
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium border ${prio.badge}`}
             >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${prio.dot} ${
-                  prio.pulse ? 'animate-ping inline-block' : ''
-                }`}
-              />
+              <span className={`w-1.5 h-1.5 rounded-full ${prio.dot}`} />
               {prio.label}
             </span>
           </div>
 
-          <div className="flex items-center gap-1">
-            {isAdmin && (
-              <div className="relative">
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setShowMenu(!showMenu);
-                  }}
-                  className="p-1 rounded hover:bg-onyx-800 text-onyx-500 hover:text-onyx-300 opacity-0 group-hover:opacity-100 transition-opacity"
-                  title="Опции задачи"
+          {isAdmin && (
+            <div className="relative">
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowMenu(!showMenu);
+                }}
+                className="p-1 rounded-md hover:bg-zinc-800 text-zinc-500 hover:text-zinc-300 opacity-0 group-hover:opacity-100 transition-opacity"
+                title="Опции"
+              >
+                <MoreVertical className="w-3.5 h-3.5" />
+              </button>
+              {showMenu && (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="absolute right-0 top-6 z-20 w-32 bg-zinc-950 border border-zinc-800 rounded-xl shadow-xl py-1"
                 >
-                  <MoreVertical className="w-3.5 h-3.5" />
-                </button>
-                {showMenu && (
-                  <div
-                    onClick={(e) => e.stopPropagation()}
-                    className="absolute right-0 top-6 z-20 w-32 bg-onyx-900 border border-onyx-700 rounded-lg shadow-xl py-1"
+                  <button
+                    onClick={handleDelete}
+                    className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-rose-400 hover:bg-rose-950/40 transition-colors"
                   >
-                    <button
-                      onClick={handleDelete}
-                      className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-rose-400 hover:bg-rose-950/30 transition-colors"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                      <span>Удалить</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
+                    <Trash2 className="w-3 h-3" />
+                    <span>Удалить</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Title */}
-        <h3 className="text-xs sm:text-sm font-medium text-onyx-100 group-hover:text-white leading-snug line-clamp-2 mb-2">
+        <h3 className="text-sm font-semibold text-zinc-100 group-hover:text-white leading-snug line-clamp-2 mb-2 font-manrope">
           {task.title}
         </h3>
 
         {/* Tags */}
         {task.tags.length > 0 && (
-          <div className="flex flex-wrap gap-1 mb-2.5">
+          <div className="flex flex-wrap gap-1.5 mb-3">
             {task.tags.map((tag) => (
               <span
                 key={tag}
-                className="px-1.5 py-0.5 rounded bg-onyx-800/80 border border-onyx-700/50 text-[10px] font-mono text-onyx-400"
+                className="px-2 py-0.5 rounded-md bg-zinc-800/60 border border-zinc-700/40 text-[11px] text-zinc-400"
               >
                 #{tag}
               </span>
@@ -187,73 +174,61 @@ export const TaskCard: React.FC<TaskCardProps> = ({ task }) => {
           </div>
         )}
 
-        {/* Release URL preview badge (prominent field requested by user) */}
+        {/* Release URL preview */}
         {task.release_url && (
           <div
             onClick={(e) => e.stopPropagation()}
-            className="flex items-center justify-between gap-1.5 px-2 py-1 rounded-md bg-indigo-950/30 border border-indigo-800/40 text-indigo-300 text-[11px] font-mono mb-3 group/link hover:bg-indigo-950/50 transition-colors"
+            className="flex items-center justify-between gap-1.5 px-3 py-1.5 rounded-lg bg-teal-500/10 border border-teal-500/20 text-teal-300 text-xs font-mono mb-3"
           >
             <div className="flex items-center gap-1.5 truncate">
-              <LinkIcon className="w-3 h-3 text-indigo-400 shrink-0" />
+              <LinkIcon className="w-3.5 h-3.5 text-teal-400 shrink-0" />
               <span className="truncate">{task.release_url}</span>
             </div>
             <div className="flex items-center gap-1 shrink-0">
               <button
                 onClick={handleCopyRelease}
                 className="p-1 hover:text-white rounded transition-colors"
-                title="Скопировать ссылку"
+                title="Копировать"
               >
-                {copiedLink ? (
-                  <Check className="w-3 h-3 text-emerald-400" />
-                ) : (
-                  <Copy className="w-3 h-3" />
-                )}
+                {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
               </button>
               <button
                 onClick={handleOpenRelease}
                 className="p-1 hover:text-white rounded transition-colors"
-                title="Открыть в новой вкладке"
+                title="Открыть"
               >
-                <ExternalLink className="w-3 h-3" />
+                <ExternalLink className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
         )}
       </div>
 
-      {/* Footer: Assignee & Timestamp & Action Buttons */}
-      <div className="pt-2 border-t border-onyx-800/60 mt-1 flex flex-col gap-2">
-        <div className="flex items-center justify-between text-xs text-onyx-400">
+      {/* Footer: Assignee & Date & Actions */}
+      <div className="pt-3 border-t border-zinc-800/80 flex flex-col gap-2.5">
+        <div className="flex items-center justify-between text-xs text-zinc-400">
           
           {/* Assignee */}
-          <div className="flex items-center gap-1.5">
-            <div
-              className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${
-                task.assignee_name
-                  ? 'bg-indigo-600/30 text-indigo-300 border border-indigo-500/40'
-                  : 'bg-onyx-800 text-onyx-500 border border-onyx-700'
-              }`}
-            >
+          <div className="flex items-center gap-2">
+            <div className="w-5 h-5 rounded-full bg-zinc-800 border border-zinc-700 flex items-center justify-center text-[10px] font-bold text-zinc-300">
               {task.assignee_name ? task.assignee_name.charAt(0).toUpperCase() : '?'}
             </div>
-            <span className="text-[11px] truncate max-w-[100px]">
+            <span className="text-xs text-zinc-300 truncate max-w-[110px]">
               {task.assignee_name || 'Не назначен'}
             </span>
           </div>
 
-          {/* Timestamp and Comment counter */}
-          <div className="flex items-center gap-2 text-[11px] text-onyx-500">
+          {/* Comments & Date */}
+          <div className="flex items-center gap-2.5 text-xs text-zinc-500">
             {commentCount > 0 && (
-              <span className="flex items-center gap-1 text-onyx-400">
+              <span className="flex items-center gap-1 text-zinc-400">
                 <MessageSquare className="w-3 h-3" />
                 <span>{commentCount}</span>
               </span>
             )}
             <span
-              className="flex items-center gap-1 cursor-help hover:text-onyx-300 transition-colors"
-              title={`Создана: ${formatFullDateTime(task.created_at)}\nОбновлена: ${formatFullDateTime(
-                task.updated_at
-              )}`}
+              className="flex items-center gap-1 hover:text-zinc-300 transition-colors"
+              title={`Создана: ${formatFullDateTime(task.created_at)}`}
             >
               <Clock className="w-3 h-3" />
               <span>{formatRelativeTime(task.updated_at)}</span>
@@ -261,57 +236,49 @@ export const TaskCard: React.FC<TaskCardProps> = ({ task }) => {
           </div>
         </div>
 
-        {/* Quick Action button bar */}
-        <div className="flex items-center justify-end gap-1.5 pt-1">
-          {/* Developer: Claim task */}
-          {task.status === 'todo' && (!task.assignee_name || task.assignee_name !== currentUser?.nickname) && (
-            <button
-              onClick={handleClaim}
-              className="w-full flex items-center justify-center gap-1 px-2.5 py-1 rounded bg-onyx-800 hover:bg-onyx-700 text-onyx-200 text-xs font-medium border border-onyx-700/60 transition-colors"
-            >
-              <Play className="w-3 h-3 text-indigo-400 fill-indigo-400/20" />
-              <span>Взять в работу</span>
-            </button>
-          )}
+        {/* Action Button */}
+        {task.status === 'todo' && (!task.assignee_name || task.assignee_name !== currentUser?.nickname) && (
+          <button
+            onClick={handleClaim}
+            className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium border border-zinc-700 transition-colors"
+          >
+            <Play className="w-3.5 h-3.5 text-teal-400 fill-teal-400/20" />
+            <span>Взять в работу</span>
+          </button>
+        )}
 
-          {/* Developer: Complete task */}
-          {task.status === 'in_progress' && (
-            <button
-              onClick={handleComplete}
-              className="w-full flex items-center justify-center gap-1 px-2.5 py-1 rounded bg-emerald-950/40 hover:bg-emerald-900/50 text-emerald-300 text-xs font-medium border border-emerald-800/60 transition-colors"
-            >
-              <Check className="w-3 h-3 text-emerald-400" />
-              <span>Завершить задачу</span>
-            </button>
-          )}
+        {task.status === 'in_progress' && (
+          <button
+            onClick={handleComplete}
+            className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-500 hover:bg-teal-600 text-white text-xs font-semibold shadow-sm shadow-teal-500/20 transition-all active:scale-98"
+          >
+            <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+            <span>Завершить (Релиз)</span>
+          </button>
+        )}
 
-          {/* Admin: Review controls */}
-          {task.status === 'review' && (
-            <div className="w-full flex items-center gap-1.5">
-              {isAdmin && (
-                <button
-                  onClick={handleReopen}
-                  className="flex-1 flex items-center justify-center gap-1 px-2 py-1 rounded bg-onyx-800 hover:bg-onyx-700 text-onyx-300 text-xs font-medium border border-onyx-700"
-                  title="Отправить обратно в работу"
-                >
-                  <RotateCcw className="w-3 h-3 text-amber-400" />
-                  <span>Доработать</span>
-                </button>
-              )}
-              {isAdmin && (
-                <button
-                  onClick={handleApprove}
-                  className="flex-1 flex items-center justify-center gap-1 px-2 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium shadow-sm transition-colors"
-                  title="Принять и закрыть задачу"
-                >
-                  <CheckCircle2 className="w-3 h-3" />
-                  <span>Принять</span>
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-
+        {task.status === 'review' && (
+          <div className="w-full flex items-center gap-2">
+            {isAdmin && (
+              <button
+                onClick={handleReopen}
+                className="flex-1 flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-medium border border-zinc-700"
+              >
+                <RotateCcw className="w-3 h-3 text-amber-400" />
+                <span>Доработать</span>
+              </button>
+            )}
+            {isAdmin && (
+              <button
+                onClick={handleApprove}
+                className="flex-1 flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg bg-teal-500 hover:bg-teal-600 text-white text-xs font-semibold shadow-sm transition-all"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>Принять</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

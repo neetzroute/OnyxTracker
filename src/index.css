@@ -8,12 +8,12 @@
   }
 
   body {
-    background-color: #0A0A0B;
-    color: #E4E4E7;
+    background-color: #09090b;
+    color: #f4f4f5;
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   }
 
-  /* Custom modern minimalist scrollbar */
+  /* Astanix minimalist scrollbar */
   ::-webkit-scrollbar {
     width: 6px;
     height: 6px;
@@ -24,27 +24,24 @@
   }
 
   ::-webkit-scrollbar-thumb {
-    background: #27272A;
+    background: #27272a;
     border-radius: 9999px;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: #3F3F46;
+    background: #3f3f46;
   }
 }
 
-/* Glassmorphism and glow effects */
-.glass-panel {
-  background: rgba(18, 18, 21, 0.75);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+::selection {
+  background-color: rgba(56, 170, 251, 0.35);
+  color: #ffffff;
 }
 
-.glow-indigo {
-  box-shadow: 0 0 25px -5px rgba(99, 102, 241, 0.15);
+.hide-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
-
-.glow-emerald {
-  box-shadow: 0 0 25px -5px rgba(16, 185, 129, 0.15);
+.hide-scrollbar::-webkit-scrollbar {
+  display: none;
 }
