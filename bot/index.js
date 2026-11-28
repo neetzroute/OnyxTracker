@@ -161,20 +161,8 @@ bot.command('bind', async (ctx) => {
       .ilike('username', inputUsername)
       .maybeSingle();
 
-    if (error || !userRow) {
-      return ctx.reply(`❌ Пользователь «*${inputUsername}*» не найден в системе Onyx Tracker.\nУбедитесь, что логин написан правильно.`, {
-        parse_mode: 'Markdown',
-      });
-    }
-
-    if (!userRow.password) {
-      return ctx.reply(`⚠️ Для пользователя *${userRow.username}* ещё не установлен пароль на сайте.\nСначала зайдите один раз на сайт трекера, введите ваш логин и задайте пароль!`, {
-        parse_mode: 'Markdown',
-      });
-    }
-
-    if (userRow.password !== inputPassword) {
-      return ctx.reply(`❌ *Неверный пароль* для пользователя *${userRow.username}*!\nПроверьте пароль и повторите попытку.`, {
+    if (error || !userRow || !userRow.password || userRow.password !== inputPassword) {
+      return ctx.reply('❌ *Неверный логин или пароль!*', {
         parse_mode: 'Markdown',
       });
     }
@@ -192,7 +180,7 @@ bot.command('bind', async (ctx) => {
     } catch {}
 
     await ctx.reply(
-      `🎉 *Аккаунт успешно подтверждён и привязан!*\n\n👤 Пользователь: *${canonical}*\n🔒 Пароль: *верный* (исходное сообщение удалено для безопасности)\n💬 Telegram ID: \`${ctx.chat.id}\`\n\nТеперь при появлении или назначении новой задачи для тебя сюда моментально придёт уведомление!`,
+      `🎉 *Аккаунт успешно подтверждён и привязан!*\n\n👤 Пользователь: *${canonical}*\n🔒 Доступ подтверждён (сообщение с паролем удалено для безопасности)\n💬 Telegram ID: \`${ctx.chat.id}\`\n\nТеперь при появлении или назначении новой задачи для тебя сюда моментально придёт уведомление!`,
       { parse_mode: 'Markdown' }
     );
   } catch (err) {
