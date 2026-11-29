@@ -163,15 +163,13 @@ export const TaskDetailModal: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2">
-            {isAdmin && (
-              <button
-                onClick={handleDeleteTask}
-                className="p-2 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-950/30 transition-colors"
-                title="Удалить задачу"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-            )}
+            <button
+              onClick={handleDeleteTask}
+              className="p-2 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-950/30 transition-colors"
+              title="Удалить задачу"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
             <button
               onClick={handleClose}
               className="p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-850 transition-colors"
@@ -350,24 +348,18 @@ export const TaskDetailModal: React.FC = () => {
                   <div className="w-5 h-5 rounded-full bg-zinc-800 border border-zinc-700 flex items-center justify-center text-[10px] font-bold text-zinc-300">
                     {selectedTask.assignee_name ? selectedTask.assignee_name.charAt(0).toUpperCase() : '?'}
                   </div>
-                  {isAdmin ? (
-                    <input
-                      type="text"
-                      placeholder="Имя разработчика"
-                      defaultValue={selectedTask.assignee_name || ''}
-                      onBlur={(e) => updateTask(selectedTask.id, { assignee_name: e.target.value.trim() || null })}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          updateTask(selectedTask.id, { assignee_name: (e.target as HTMLInputElement).value.trim() || null });
-                        }
-                      }}
-                      className="bg-zinc-950 border border-zinc-750 rounded-lg px-2.5 py-1 text-xs text-zinc-200 w-36 focus:outline-none focus:border-teal-500"
-                    />
-                  ) : (
-                    <span className="text-zinc-200 font-semibold">
-                      {selectedTask.assignee_name || 'Не назначен'}
-                    </span>
-                  )}
+                  <input
+                    type="text"
+                    placeholder="Имя разработчика"
+                    defaultValue={selectedTask.assignee_name || ''}
+                    onBlur={(e) => updateTask(selectedTask.id, { assignee_name: e.target.value.trim() || null })}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        updateTask(selectedTask.id, { assignee_name: (e.target as HTMLInputElement).value.trim() || null });
+                      }
+                    }}
+                    className="bg-zinc-950 border border-zinc-750 rounded-lg px-2.5 py-1 text-xs text-zinc-200 w-36 focus:outline-none focus:border-teal-500"
+                  />
                 </div>
               </div>
 
@@ -445,7 +437,7 @@ export const TaskDetailModal: React.FC = () => {
                 </button>
               )}
 
-              {selectedTask.status === 'review' && isAdmin && (
+              {selectedTask.status === 'review' && (
                 <>
                   <button
                     onClick={() => reopenTask(selectedTask.id)}

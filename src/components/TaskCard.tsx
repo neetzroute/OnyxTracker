@@ -129,7 +129,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({ task }) => {
             </span>
           </div>
 
-          {isAdmin && (
+          {currentUser && (
             <div className="relative">
               <button
                 onClick={(e) => {
@@ -276,24 +276,20 @@ export const TaskCard: React.FC<TaskCardProps> = ({ task }) => {
 
         {task.status === 'review' && (
           <div className="w-full flex items-center gap-2">
-            {isAdmin && (
-              <button
-                onClick={handleReopen}
-                className="flex-1 flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-medium border border-zinc-700"
-              >
-                <RotateCcw className="w-3 h-3 text-amber-400" />
-                <span>Доработать</span>
-              </button>
-            )}
-            {isAdmin && (
-              <button
-                onClick={handleApprove}
-                className="flex-1 flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg bg-teal-500 hover:bg-teal-600 text-white text-xs font-semibold shadow-sm transition-all"
-              >
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>Принять</span>
-              </button>
-            )}
+            <button
+              onClick={handleReopen}
+              className="flex-1 flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-medium border border-zinc-700 transition-colors"
+            >
+              <RotateCcw className="w-3 h-3 text-amber-400" />
+              <span>Доработать</span>
+            </button>
+            <button
+              onClick={handleApprove}
+              className="flex-1 flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg bg-teal-500 hover:bg-teal-600 text-white text-xs font-semibold shadow-sm transition-all"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>Принять</span>
+            </button>
           </div>
         )}
       </div>

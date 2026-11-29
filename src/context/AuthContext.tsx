@@ -13,7 +13,7 @@ interface AuthContextType {
   login: (
     usernameInput: string,
     passwordInput: string,
-    roleInput: UserRole,
+    roleInput?: UserRole,
     adminPinInput?: string
   ) => { success: boolean; message?: string };
   registerUser: (
@@ -215,8 +215,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const login = (
     usernameInput: string,
     passwordInput: string,
-    roleInput: UserRole,
-    adminPinInput?: string
+    roleInput?: UserRole,
+    _adminPinInput?: string
   ): { success: boolean; message?: string } => {
     const canonical = findAllowedUsername(usernameInput);
     if (!canonical) {
@@ -229,7 +229,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const currentCred = credentials[canonical] || {
       username: canonical,
       password: null,
-      role: roleInput,
+      role: 'developer',
     };
 
     if (!passwordInput.trim()) {
@@ -239,10 +239,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
     }
 
+    // Role is determined strictly by the database!
+    const userRole: UserRole = currentCred.role || roleInput || 'developer';
+
     // First time password setup
     if (currentCred.password === null || currentCred.password === '') {
       currentCred.password = passwordInput.trim();
-      currentCred.role = roleInput;
+      currentCred.role = userRole;
 
       const updatedCreds = {
         ...credentials,
@@ -258,7 +261,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           .upsert({
             username: canonical,
             password: passwordInput.trim(),
-            role: roleInput,
+            role: userRole,
           })
           .then();
       }
@@ -272,16 +275,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
 
-    // Admin PIN check: fixed to 1337
-    if (roleInput === 'admin') {
-      if (!adminPinInput || !verifyAdminPin(adminPinInput)) {
-        return {
-          success: false,
-          message: 'Неверный код администратора! (Код: 1337)',
-        };
-      }
-    }
-
     const colors: Record<string, string> = {
       NetzRoute: '#38aafb',
       Avrin: '#10b981',
@@ -290,7 +283,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const newUser: User = {
       nickname: canonical,
-      role: roleInput,
+      role: userRole,
       avatarColor: colors[canonical] || '#38aafb',
     };
 

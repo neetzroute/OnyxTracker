@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, User, KeyRound, Check, Users, UserPlus } from 'lucide-react';
+import { X, User, Check, Users, UserPlus } from 'lucide-react';
 import { useAuth, ALLOWED_USERNAMES } from '../context/AuthContext';
 import { UserRole } from '../types';
 import { useTasks } from '../context/TaskContext';
@@ -18,8 +18,6 @@ export const AuthModal: React.FC = () => {
 
   const [nickname, setNickname] = useState(currentUser?.nickname || '');
   const [password, setPassword] = useState('');
-  const [role, setRole] = useState<UserRole>(currentUser?.role || 'developer');
-  const [adminPin, setAdminPin] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   // Team management (for logged in admin)
@@ -48,11 +46,10 @@ export const AuthModal: React.FC = () => {
     e.preventDefault();
     setError(null);
 
-    const result = login(nickname, password, role, role === 'admin' ? adminPin : undefined);
+    const result = login(nickname, password);
     if (result.success) {
       setIsAuthModalOpen(false);
       setPassword('');
-      setAdminPin('');
     } else {
       setError(result.message || 'Ошибка авторизации');
     }
@@ -306,66 +303,6 @@ export const AuthModal: React.FC = () => {
                   required
                 />
               </div>
-
-              {/* Role selection */}
-              <div className="space-y-2">
-                <label className="font-semibold text-zinc-300">Роль:</label>
-                <div className="grid grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setRole('developer')}
-                    className={`p-3.5 rounded-xl border text-left transition-all ${
-                      role === 'developer'
-                        ? 'bg-zinc-900 border-teal-500 text-white'
-                        : 'bg-zinc-900/40 border-zinc-800 text-zinc-400 hover:border-zinc-700'
-                    }`}
-                  >
-                    <div className="font-semibold text-xs text-zinc-100 mb-1 flex items-center justify-between">
-                      <span>Разработчик</span>
-                      {role === 'developer' && <Check className="w-4 h-4 text-teal-400" />}
-                    </div>
-                    <p className="text-[11px] text-zinc-400 leading-tight">
-                      Брать задачи в работу и отправлять на проверку с релизом
-                    </p>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setRole('admin')}
-                    className={`p-3.5 rounded-xl border text-left transition-all ${
-                      role === 'admin'
-                        ? 'bg-zinc-900 border-teal-500 text-white'
-                        : 'bg-zinc-900/40 border-zinc-800 text-zinc-400 hover:border-zinc-700'
-                    }`}
-                  >
-                    <div className="font-semibold text-xs text-zinc-100 mb-1 flex items-center justify-between">
-                      <span>Тимлид (Admin)</span>
-                      {role === 'admin' && <Check className="w-4 h-4 text-teal-400" />}
-                    </div>
-                    <p className="text-[11px] text-zinc-400 leading-tight">
-                      Создавать, удалять, менять приоритеты и проверять задачи
-                    </p>
-                  </button>
-                </div>
-              </div>
-
-              {/* Admin code check: fixed to 1337 */}
-              {role === 'admin' && (
-                <div className="space-y-1.5 p-3.5 rounded-xl bg-zinc-900/60 border border-zinc-800">
-                  <label className="font-semibold text-zinc-300 flex items-center gap-1.5">
-                    <KeyRound className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Код администратора:</span>
-                  </label>
-                  <input
-                    type="password"
-                    placeholder="Введите код админа"
-                    value={adminPin}
-                    onChange={(e) => setAdminPin(e.target.value)}
-                    className="w-full bg-zinc-950 border border-zinc-750 rounded-lg px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-teal-500 font-mono"
-                    required
-                  />
-                </div>
-              )}
 
               {/* Submit */}
               <div className="flex items-center justify-end gap-2.5 pt-3.5 border-t border-zinc-800">

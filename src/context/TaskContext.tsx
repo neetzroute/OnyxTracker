@@ -347,14 +347,14 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setCompleteModalTaskId(taskId);
         return;
       }
-      if (newStatus === 'done' && isAdmin) {
+      if (newStatus === 'done') {
         await approveDone(taskId);
         return;
       }
 
       await adapter.updateTask(taskId, {
         status: newStatus,
-        completed_at: newStatus === 'done' ? new Date().toISOString() : task.completed_at,
+        completed_at: null,
       });
 
       const statusLabels: Record<TaskStatus, string> = {
