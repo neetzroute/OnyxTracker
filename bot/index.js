@@ -28,29 +28,23 @@ if (!SUPABASE_KEY) {
   process.exit(1);
 }
 
-// Bindings file for persistent storage
+// Bindings migration & persistent storage in Supabase users.telegram_chat_id
 const BINDINGS_FILE = path.join(__dirname, 'bindings.json');
 
-function loadBindings() {
+// In-memory cache for fast lookups: lowercase username -> chatId
+const userBindingsCache = new Map();
+
+// Load bindings from bindings.json (for one-time migration to Supabase)
+function loadLegacyJsonBindings() {
   try {
     if (fs.existsSync(BINDINGS_FILE)) {
       return JSON.parse(fs.readFileSync(BINDINGS_FILE, 'utf-8'));
     }
   } catch (e) {
-    console.error('Ошибка чтения bindings.json:', e);
+    console.error('Ошибка чтения legacy bindings.json:', e);
   }
-  return {}; // { username: chatId }
+  return null;
 }
-
-function saveBindings(bindings) {
-  try {
-    fs.writeFileSync(BINDINGS_FILE, JSON.stringify(bindings, null, 2), 'utf-8');
-  } catch (e) {
-    console.error('Ошибка записи bindings.json:', e);
-  }
-}
-
-let userBindings = loadBindings();
 
 // Supabase client (with WebSocket support for all Node.js versions 18+)
 const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
@@ -59,17 +53,82 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
   },
 });
 
-// Helper to resolve Chat ID by username (checks memory cache + Supabase fallback)
-async function getChatIdForUser(username) {
-  if (!username) return null;
-  const canonical = Object.keys(userBindings).find(
-    (name) => name.toLowerCase() === username.trim().toLowerCase()
-  );
-  if (canonical && userBindings[canonical]) {
-    return userBindings[canonical];
+// One-time automatic migration from legacy bindings.json into Supabase DB
+async function migrateLegacyBindingsToDb() {
+  const legacy = loadLegacyJsonBindings();
+  if (!legacy || Object.keys(legacy).length === 0) return;
+
+  const entries = Object.entries(legacy);
+  console.log(`[MIGRATION] Найдено ${entries.length} привязок в bindings.json. Перенос в Supabase...`);
+
+  let migratedCount = 0;
+  for (const [username, chatId] of entries) {
+    if (!username || !chatId) continue;
+    try {
+      const { error } = await supabase
+        .from('users')
+        .update({ telegram_chat_id: String(chatId) })
+        .ilike('username', username.trim());
+
+      if (!error) {
+        migratedCount++;
+        console.log(`[MIGRATION] ✅ ${username} -> Telegram ID ${chatId} перенесён в БД.`);
+      } else {
+        console.warn(`[MIGRATION] ⚠️ Ошибка для ${username}: ${error.message}`);
+      }
+    } catch (e) {
+      console.warn(`[MIGRATION] Исключение при переносе ${username}:`, e.message);
+    }
   }
 
-  // Fallback to DB if user bound in DB or another instance
+  // Backup and remove old bindings.json to avoid re-migrating
+  try {
+    fs.renameSync(BINDINGS_FILE, path.join(__dirname, 'bindings.json.migrated'));
+    console.log(`[MIGRATION] Готово! Перенесено ${migratedCount} привязок. bindings.json переименован в bindings.json.migrated.`);
+  } catch {}
+}
+
+// Sync in-memory cache directly from Supabase users table
+async function refreshBindingsFromDb() {
+  try {
+    const { data, error } = await supabase.from('users').select('username, telegram_chat_id');
+    if (error) {
+      if (error.message && error.message.includes('telegram_chat_id')) {
+        console.warn('\n⚠️ ВНИМАНИЕ: В таблице users отсутствует колонка telegram_chat_id!');
+        console.warn('Выполните этот SQL-запрос в Supabase SQL Editor:');
+        console.warn('\x1b[36mALTER TABLE public.users ADD COLUMN IF NOT EXISTS telegram_chat_id text;\x1b[0m\n');
+      } else {
+        console.error('[DB] Ошибка загрузки пользователей:', error.message);
+      }
+      return false;
+    }
+
+    userBindingsCache.clear();
+    if (data) {
+      for (const row of data) {
+        if (row.username && row.telegram_chat_id) {
+          userBindingsCache.set(row.username.trim().toLowerCase(), Number(row.telegram_chat_id));
+        }
+      }
+    }
+    console.log(`[DB] Загружено ${userBindingsCache.size} привязок Telegram напрямую из базы данных Supabase.`);
+    return true;
+  } catch (err) {
+    console.error('[DB] Ошибка соединения с базой при загрузке привязок:', err.message);
+    return false;
+  }
+}
+
+// Helper to resolve Chat ID by username (checks cache + Supabase fallback)
+async function getChatIdForUser(username) {
+  if (!username) return null;
+  const key = username.trim().toLowerCase();
+
+  if (userBindingsCache.has(key)) {
+    return userBindingsCache.get(key);
+  }
+
+  // Direct DB fallback if cache missed
   try {
     const { data } = await supabase
       .from('users')
@@ -79,8 +138,7 @@ async function getChatIdForUser(username) {
 
     if (data && data.telegram_chat_id) {
       const chatId = Number(data.telegram_chat_id);
-      userBindings[data.username] = chatId;
-      saveBindings(userBindings);
+      userBindingsCache.set(data.username.trim().toLowerCase(), chatId);
       return chatId;
     }
   } catch {}
@@ -88,25 +146,32 @@ async function getChatIdForUser(username) {
   return null;
 }
 
-// Telegram message sender with automatic Markdown error fallback to plain text
-async function sendTelegramMessage(chatId, markdownText, plainFallback) {
-  try {
-    await bot.api.sendMessage(chatId, markdownText, {
-      parse_mode: 'Markdown',
-      disable_web_page_preview: true,
-    });
-    return true;
-  } catch (err) {
-    try {
-      await bot.api.sendMessage(chatId, plainFallback || markdownText.replace(/[*_`\[\]()]/g, ''), {
-        disable_web_page_preview: true,
-      });
-      return true;
-    } catch (innerErr) {
-      console.error(`[BOT] ❌ Ошибка отправки сообщения в Telegram (chatId: ${chatId}):`, innerErr.message);
-      return false;
+// Helper to resolve Username by Telegram Chat ID
+async function getUsernameByChatId(chatId) {
+  if (!chatId) return null;
+  const numId = Number(chatId);
+
+  for (const [uname, cid] of userBindingsCache.entries()) {
+    if (cid === numId) {
+      return uname;
     }
   }
+
+  // Direct DB query fallback
+  try {
+    const { data } = await supabase
+      .from('users')
+      .select('username')
+      .eq('telegram_chat_id', String(chatId))
+      .maybeSingle();
+
+    if (data && data.username) {
+      userBindingsCache.set(data.username.trim().toLowerCase(), numId);
+      return data.username;
+    }
+  } catch {}
+
+  return null;
 }
 
 // Telegram Bot instance (supports custom API root or reverse proxy if needed)
@@ -133,39 +198,15 @@ const STATUS_LABELS = {
   done: '✅ Завершено',
 };
 
-// Sync bindings with Supabase users table on startup
-async function syncBindingsFromCloud() {
-  try {
-    const { data, error } = await supabase.from('users').select('username, telegram_chat_id');
-    if (!error && data) {
-      let updated = false;
-      for (const row of data) {
-        if (row.telegram_chat_id && row.username) {
-          const canonical = row.username.trim();
-          if (userBindings[canonical] !== Number(row.telegram_chat_id)) {
-            userBindings[canonical] = Number(row.telegram_chat_id);
-            updated = true;
-          }
-        }
-      }
-      if (updated) {
-        saveBindings(userBindings);
-      }
-    }
-  } catch (err) {
-    // If telegram_chat_id column does not exist yet, local bindings.json handles it cleanly
-  }
-}
-
 // Bot Command: /start
 bot.command('start', async (ctx) => {
-  const currentUsername = Object.keys(userBindings).find((u) => userBindings[u] === ctx.chat.id);
+  const currentUsername = await getUsernameByChatId(ctx.chat.id);
 
   let message = `👋 *Привет! Я бот системы Onyx Tracker.*\n\n`;
-  message += `Я буду моментально присылать тебе уведомления, когда для тебя создадут или назначат задачу в трекере.\n\n`;
+  message += `Я буду моментально присылать тебе уведомления, когда для тебя создадут или назначат задачу в трекере, а также когда кто-то напишет комментарий в твоей задаче.\n\n`;
 
   if (currentUsername) {
-    message += `✅ Сейчас ты привязан как: *${currentUsername}*\n\n`;
+    message += `✅ Сейчас ты привязан к пользователю в БД: *${currentUsername}*\n\n`;
     message += `Команды:\n`;
     message += `• /tasks — посмотреть твои активные задачи\n`;
     message += `• /bind <логин> <пароль> — сменить привязку аккаунта\n`;
@@ -205,6 +246,7 @@ bot.command('bind', async (ctx) => {
   const inputPassword = parts.slice(1).join(' ').trim();
 
   try {
+    // 1. Verify user credentials against Supabase users table
     const { data: userRow, error } = await supabase
       .from('users')
       .select('username, password, role')
@@ -218,19 +260,48 @@ bot.command('bind', async (ctx) => {
     }
 
     const canonical = userRow.username;
-    userBindings[canonical] = ctx.chat.id;
-    saveBindings(userBindings);
 
-    // Save to Supabase users table if telegram_chat_id column exists
+    // 2. Unbind any other user currently linked to this Telegram account
     try {
       await supabase
         .from('users')
-        .update({ telegram_chat_id: String(ctx.chat.id) })
-        .eq('username', canonical);
+        .update({ telegram_chat_id: null })
+        .eq('telegram_chat_id', String(ctx.chat.id));
     } catch {}
 
+    // 3. Save new telegram_chat_id directly to Supabase users table
+    const { error: updateError } = await supabase
+      .from('users')
+      .update({ telegram_chat_id: String(ctx.chat.id) })
+      .eq('username', canonical);
+
+    if (updateError) {
+      console.error('[BIND DB ERROR]', updateError);
+      if (updateError.message && updateError.message.includes('telegram_chat_id')) {
+        return ctx.reply(
+          '⚠️ *В базе данных Supabase не найдена колонка `telegram_chat_id`!*\n\n' +
+          'Выполните этот SQL в Supabase SQL Editor:\n' +
+          '`ALTER TABLE public.users ADD COLUMN IF NOT EXISTS telegram_chat_id text;`',
+          { parse_mode: 'Markdown' }
+        );
+      }
+      return ctx.reply(`❌ Ошибка сохранения привязки в БД: ${updateError.message}`);
+    }
+
+    // 4. Update memory cache
+    for (const [u, cid] of userBindingsCache.entries()) {
+      if (cid === ctx.chat.id) {
+        userBindingsCache.delete(u);
+      }
+    }
+    userBindingsCache.set(canonical.trim().toLowerCase(), ctx.chat.id);
+
     await ctx.reply(
-      `🎉 *Аккаунт успешно подтверждён и привязан!*\n\n👤 Пользователь: *${canonical}*\n🔒 Доступ подтверждён (сообщение с паролем удалено для безопасности)\n💬 Telegram ID: \`${ctx.chat.id}\`\n\nТеперь при появлении или назначении новой задачи для тебя сюда моментально придёт уведомление!`,
+      `🎉 *Аккаунт успешно подтверждён и привязан в БД!*\n\n` +
+      `👤 Пользователь: *${canonical}*\n` +
+      `💾 Привязка сохранена в базе данных Supabase\n` +
+      `💬 Telegram ID: \`${ctx.chat.id}\`\n\n` +
+      `Теперь при появлении или назначении новой задачи, а также при новых комментариях в твоей задаче сюда моментально придёт уведомление!`,
       { parse_mode: 'Markdown' }
     );
   } catch (err) {
@@ -241,28 +312,56 @@ bot.command('bind', async (ctx) => {
 
 // Bot Command: /unbind
 bot.command('unbind', async (ctx) => {
-  const boundUsernames = Object.keys(userBindings).filter((u) => userBindings[u] === ctx.chat.id);
+  try {
+    const { data: users } = await supabase
+      .from('users')
+      .select('username')
+      .eq('telegram_chat_id', String(ctx.chat.id));
 
-  if (boundUsernames.length === 0) {
-    return ctx.reply('У вас нет привязанных аккаунтов.');
+    let hadBinding = false;
+    if (users && users.length > 0) {
+      hadBinding = true;
+    } else {
+      for (const [, cid] of userBindingsCache.entries()) {
+        if (cid === ctx.chat.id) {
+          hadBinding = true;
+          break;
+        }
+      }
+    }
+
+    if (!hadBinding) {
+      return ctx.reply('У вас нет привязанных аккаунтов.');
+    }
+
+    // Unlink in Supabase database
+    await supabase
+      .from('users')
+      .update({ telegram_chat_id: null })
+      .eq('telegram_chat_id', String(ctx.chat.id));
+
+    // Clear from in-memory cache
+    for (const [u, cid] of userBindingsCache.entries()) {
+      if (cid === ctx.chat.id) {
+        userBindingsCache.delete(u);
+      }
+    }
+
+    await ctx.reply(`✅ Привязка успешно удалена из базы данных. Чтобы привязать снова, напишите:\n\`/bind <логин> <пароль>\``, {
+      parse_mode: 'Markdown',
+    });
+  } catch (err) {
+    console.error('Ошибка отвязки:', err);
+    await ctx.reply(`❌ Ошибка отвязки: ${err.message}`);
   }
-
-  for (const u of boundUsernames) {
-    delete userBindings[u];
-  }
-  saveBindings(userBindings);
-
-  await ctx.reply(`Успешно отвязано. Чтобы привязать снова, напишите \`/bind <логин>\``, {
-    parse_mode: 'Markdown',
-  });
 });
 
 // Bot Command: /tasks
 bot.command('tasks', async (ctx) => {
-  const currentUsername = Object.keys(userBindings).find((u) => userBindings[u] === ctx.chat.id);
+  const currentUsername = await getUsernameByChatId(ctx.chat.id);
 
   if (!currentUsername) {
-    return ctx.reply('Сначала привяжите свой аккаунт через команду `/bind <логин>`', {
+    return ctx.reply('Сначала привяжите свой аккаунт через команду `/bind <логин> <пароль>`', {
       parse_mode: 'Markdown',
     });
   }
@@ -504,7 +603,34 @@ async function setupRealtimeListener() {
       }
     )
     .subscribe((status) => {
-      console.log(`[BOT] Статус подписки Supabase Realtime: ${status}`);
+      console.log(`[BOT] Статус подписки Supabase Realtime (tasks): ${status}`);
+    });
+
+  // Subscribe to real-time events on users table for dynamic bindings updates
+  supabase
+    .channel('bot-users-listener')
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'users' },
+      (payload) => {
+        try {
+          const user = payload.new;
+          if (!user || !user.username) return;
+          const uname = user.username.trim().toLowerCase();
+          if (user.telegram_chat_id) {
+            userBindingsCache.set(uname, Number(user.telegram_chat_id));
+            console.log(`[REALTIME USERS] Привязан пользователь в БД: ${user.username} -> Telegram ID ${user.telegram_chat_id}`);
+          } else {
+            userBindingsCache.delete(uname);
+            console.log(`[REALTIME USERS] Отвязан пользователь в БД: ${user.username}`);
+          }
+        } catch (err) {
+          console.error('[REALTIME USERS] Ошибка обработки события:', err);
+        }
+      }
+    )
+    .subscribe((status) => {
+      console.log(`[BOT] Статус подписки Supabase Realtime (users): ${status}`);
     });
 }
 
@@ -572,9 +698,13 @@ async function startPollingFallback() {
 async function main() {
   console.log('🤖 Запуск Onyx Tracker Telegram Bot...');
 
-  await syncBindingsFromCloud();
-  console.log(`[BOT] Загружено привязок пользователей: ${Object.keys(userBindings).length}`);
+  // 1. Migrate legacy bindings.json if present
+  await migrateLegacyBindingsToDb();
 
+  // 2. Load all bindings from Supabase users table
+  await refreshBindingsFromDb();
+
+  // 3. Listen to realtime events
   await setupRealtimeListener();
   startPollingFallback();
 
