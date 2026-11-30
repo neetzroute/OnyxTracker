@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect } from 'react';
 import { useTasks } from './context/TaskContext';
 import { useAuth } from './context/AuthContext';
 import { Header } from './components/Header';
@@ -10,10 +10,6 @@ import { CreateTaskModal } from './components/CreateTaskModal';
 import { CompleteTaskModal } from './components/CompleteTaskModal';
 import { SettingsModal } from './components/SettingsModal';
 import { AuthModal } from './components/AuthModal';
-import { VariantLinear } from './variants/VariantLinear';
-import { VariantStudio } from './variants/VariantStudio';
-import { VariantConsole } from './variants/VariantConsole';
-import { VariantSwitcher, UIConceptId } from './variants/VariantSwitcher';
 import { Loader2 } from 'lucide-react';
 
 export const App: React.FC = () => {
@@ -28,15 +24,6 @@ export const App: React.FC = () => {
     setIsSettingsModalOpen,
     setIsAuthModalOpen,
   } = useTasks();
-
-  const [currentVariant, setCurrentVariant] = useState<UIConceptId>(() => {
-    return (localStorage.getItem('onyx_ui_variant') as UIConceptId) || 'current';
-  });
-
-  const handleSelectVariant = (v: UIConceptId) => {
-    setCurrentVariant(v);
-    localStorage.setItem('onyx_ui_variant', v);
-  };
 
   // Global hotkeys (active only when logged in)
   useEffect(() => {
@@ -98,38 +85,23 @@ export const App: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col font-sans">
-      {/* 1. Main View depending on selected UI Concept */}
-      {currentVariant === 'linear' ? (
-        <VariantLinear />
-      ) : currentVariant === 'studio' ? (
-        <VariantStudio />
-      ) : currentVariant === 'console' ? (
-        <VariantConsole />
-      ) : (
-        /* Original / Current Classic Design */
-        <>
-          <Header />
-          <FilterBar />
+      <Header />
+      <FilterBar />
 
-          <main className="flex-1 pb-16">
-            {loading ? (
-              <div className="flex flex-col items-center justify-center py-24 gap-3">
-                <Loader2 className="w-6 h-6 text-teal-400 animate-spin" />
-                <p className="text-xs text-zinc-500">Загрузка задач...</p>
-              </div>
-            ) : viewMode === 'board' ? (
-              <KanbanBoard />
-            ) : (
-              <ListView />
-            )}
-          </main>
-        </>
-      )}
+      <main className="flex-1 pb-16">
+        {loading ? (
+          <div className="flex flex-col items-center justify-center py-24 gap-3">
+            <Loader2 className="w-6 h-6 text-teal-400 animate-spin" />
+            <p className="text-xs text-zinc-500">Загрузка задач...</p>
+          </div>
+        ) : viewMode === 'board' ? (
+          <KanbanBoard />
+        ) : (
+          <ListView />
+        )}
+      </main>
 
-      {/* 2. Floating Concept Switcher (1-click live preview of all designs) */}
-      <VariantSwitcher currentVariant={currentVariant} onSelect={handleSelectVariant} />
-
-      {/* 3. Global Modals & Dialogs (Active across all variants) */}
+      {/* Modals & Dialogs */}
       <CreateTaskModal />
       <TaskDetailModal />
       <CompleteTaskModal />
