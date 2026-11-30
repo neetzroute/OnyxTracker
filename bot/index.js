@@ -184,6 +184,27 @@ const bot = new Bot(BOT_TOKEN, {
   client: clientConfig,
 });
 
+// Telegram message sender with automatic Markdown error fallback to plain text
+async function sendTelegramMessage(chatId, markdownText, plainFallback) {
+  try {
+    await bot.api.sendMessage(chatId, markdownText, {
+      parse_mode: 'Markdown',
+      disable_web_page_preview: true,
+    });
+    return true;
+  } catch (err) {
+    try {
+      await bot.api.sendMessage(chatId, plainFallback || markdownText.replace(/[*_`\[\]()]/g, ''), {
+        disable_web_page_preview: true,
+      });
+      return true;
+    } catch (innerErr) {
+      console.error(`[BOT] ❌ Ошибка отправки сообщения в Telegram (chatId: ${chatId}):`, innerErr.message);
+      return false;
+    }
+  }
+}
+
 const PRIORITY_LABELS = {
   urgent: '🔥 Срочно',
   high: '⚡ Высокий',
