@@ -59,6 +59,56 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
   },
 });
 
+// Helper to resolve Chat ID by username (checks memory cache + Supabase fallback)
+async function getChatIdForUser(username) {
+  if (!username) return null;
+  const canonical = Object.keys(userBindings).find(
+    (name) => name.toLowerCase() === username.trim().toLowerCase()
+  );
+  if (canonical && userBindings[canonical]) {
+    return userBindings[canonical];
+  }
+
+  // Fallback to DB if user bound in DB or another instance
+  try {
+    const { data } = await supabase
+      .from('users')
+      .select('telegram_chat_id, username')
+      .ilike('username', username.trim())
+      .maybeSingle();
+
+    if (data && data.telegram_chat_id) {
+      const chatId = Number(data.telegram_chat_id);
+      userBindings[data.username] = chatId;
+      saveBindings(userBindings);
+      return chatId;
+    }
+  } catch {}
+
+  return null;
+}
+
+// Telegram message sender with automatic Markdown error fallback to plain text
+async function sendTelegramMessage(chatId, markdownText, plainFallback) {
+  try {
+    await bot.api.sendMessage(chatId, markdownText, {
+      parse_mode: 'Markdown',
+      disable_web_page_preview: true,
+    });
+    return true;
+  } catch (err) {
+    try {
+      await bot.api.sendMessage(chatId, plainFallback || markdownText.replace(/[*_`\[\]()]/g, ''), {
+        disable_web_page_preview: true,
+      });
+      return true;
+    } catch (innerErr) {
+      console.error(`[BOT] ❌ Ошибка отправки сообщения в Telegram (chatId: ${chatId}):`, innerErr.message);
+      return false;
+    }
+  }
+}
+
 // Telegram Bot instance (supports custom API root or reverse proxy if needed)
 const clientConfig = {};
 if (process.env.TELEGRAM_API_ROOT) {
@@ -246,16 +296,11 @@ bot.command('tasks', async (ctx) => {
   }
 });
 
-// Notification dispatcher
+// Notification dispatcher for task assignment / status change
 async function notifyAssignee(task, reason = 'new') {
   if (!task || !task.assignee_name) return;
 
-  const targetName = Object.keys(userBindings).find(
-    (name) => name.toLowerCase() === task.assignee_name.toLowerCase()
-  );
-
-  const chatId = targetName ? userBindings[targetName] : null;
-
+  const chatId = await getChatIdForUser(task.assignee_name);
   if (!chatId) {
     console.log(`[BOT] Пользователь ${task.assignee_name} не привязал Telegram. Пропускаем.`);
     return;
@@ -272,29 +317,97 @@ async function notifyAssignee(task, reason = 'new') {
     titleText = '🔄 *Статус задачи обновлен!*';
   }
 
+  const descSnippet = task.description
+    ? `_${task.description.slice(0, 150)}${task.description.length > 150 ? '...' : ''}_\n`
+    : '';
+
   const message = `${titleText}\n
 📌 *TASK-${task.numeric_id}: ${task.title}*
-${task.description ? `_${task.description.slice(0, 150)}${task.description.length > 150 ? '...' : ''}_\n` : ''}
-⚡ *Приоритет:* ${priorityLabel}
+${descSnippet}⚡ *Приоритет:* ${priorityLabel}
 🎯 *Статус:* ${statusLabel}
 👤 *Поставил:* ${task.creator_name || 'Тимлид'}
 🏷 *Теги:* ${tagsStr}
 
 🔗 [Открыть в Onyx Tracker](${SITE_URL})`;
 
-  try {
-    await bot.api.sendMessage(chatId, message, {
-      parse_mode: 'Markdown',
-      disable_web_page_preview: true,
-    });
+  const plainFallback = `${titleText.replace(/[*_]/g, '')}\n
+📌 TASK-${task.numeric_id}: ${task.title}
+${task.description ? task.description.slice(0, 150) + '\n' : ''}⚡ Приоритет: ${priorityLabel}
+🎯 Статус: ${statusLabel}
+👤 Поставил: ${task.creator_name || 'Тимлид'}
+🏷 Теги: ${tagsStr}
+
+Сайт: ${SITE_URL}`;
+
+  const success = await sendTelegramMessage(chatId, message, plainFallback);
+  if (success) {
     console.log(`[BOT] ✅ Уведомление по TASK-${task.numeric_id} успешно отправлено для ${task.assignee_name}`);
-  } catch (err) {
-    console.error(`[BOT] ❌ Ошибка отправки сообщения в Telegram (chatId: ${chatId}):`, err.message);
   }
 }
 
-// Track seen task IDs in memory to avoid duplicate alerts
-const processedTasks = new Map(); // taskId -> { assignee, status }
+// Notification dispatcher for new comments in a task
+async function notifyComment(task, comment, recipientUsername) {
+  const chatId = await getChatIdForUser(recipientUsername);
+  if (!chatId) {
+    console.log(`[BOT] Пользователь ${recipientUsername} не привязал Telegram. Пропускаем уведомление о комментарии.`);
+    return;
+  }
+
+  const commentText = (comment.content || '').trim();
+  const truncated = commentText.length > 300 ? commentText.slice(0, 300) + '...' : commentText;
+  const author = comment.author_name || 'Участник';
+
+  const message = `💬 *Новое сообщение в вашей задаче!*\n\n` +
+    `📌 *TASK-${task.numeric_id}: ${task.title}*\n` +
+    `👤 *${author}:*\n` +
+    `_${truncated}_\n\n` +
+    `🔗 [Открыть обсуждение](${SITE_URL})`;
+
+  const plainFallback = `💬 Новое сообщение в вашей задаче!\n\n` +
+    `📌 TASK-${task.numeric_id}: ${task.title}\n` +
+    `👤 ${author}:\n` +
+    `${truncated}\n\n` +
+    `Сайт: ${SITE_URL}`;
+
+  const success = await sendTelegramMessage(chatId, message, plainFallback);
+  if (success) {
+    console.log(`[BOT] 💬 Уведомление о комментарии в TASK-${task.numeric_id} отправлено для ${recipientUsername}`);
+  }
+}
+
+// Route comment notification to appropriate recipients (assignee and/or creator)
+async function handleCommentNotification(task, comment) {
+  const author = (comment.author_name || '').trim().toLowerCase();
+  const assignee = (task.assignee_name || '').trim();
+  const creator = (task.creator_name || '').trim();
+
+  const recipients = new Set();
+
+  // Notify assignee if someone else wrote
+  if (assignee && assignee.toLowerCase() !== author) {
+    recipients.add(assignee);
+  }
+
+  // Notify creator if someone else wrote and creator != assignee
+  if (creator && creator.toLowerCase() !== author) {
+    const alreadyIn = Array.from(recipients).some((r) => r.toLowerCase() === creator.toLowerCase());
+    if (!alreadyIn) {
+      recipients.add(creator);
+    }
+  }
+
+  for (const recipient of recipients) {
+    await notifyComment(task, comment, recipient);
+  }
+}
+
+function extractActivityId(item) {
+  return item.id || `${item.author_name}-${item.created_at || ''}-${item.content?.slice(0, 20)}`;
+}
+
+// Track seen task state in memory to avoid duplicate alerts:
+// taskId -> { assignee, status, seenActivityIds: Set<string> }
+const processedTasks = new Map();
 
 async function setupRealtimeListener() {
   console.log('[BOT] Запуск прослушивания Supabase Realtime...');
@@ -303,15 +416,17 @@ async function setupRealtimeListener() {
   try {
     const { data: initialTasks } = await supabase
       .from('tasks')
-      .select('id, numeric_id, title, status, priority, assignee_name, creator_name, description, tags')
+      .select('id, numeric_id, title, status, priority, assignee_name, creator_name, description, tags, activity')
       .order('updated_at', { ascending: false })
-      .limit(50);
+      .limit(100);
 
     if (initialTasks) {
       initialTasks.forEach((t) => {
+        const activities = Array.isArray(t.activity) ? t.activity : [];
         processedTasks.set(t.id, {
           assignee: t.assignee_name,
           status: t.status,
+          seenActivityIds: new Set(activities.map(extractActivityId)),
         });
       });
       console.log(`[BOT] Загружено ${initialTasks.length} актуальных задач в кэш`);
@@ -331,9 +446,11 @@ async function setupRealtimeListener() {
           if (payload.eventType === 'INSERT') {
             const task = payload.new;
             console.log(`[REALTIME] Создана новая задача TASK-${task.numeric_id}: "${task.title}"`);
+            const activities = Array.isArray(task.activity) ? task.activity : [];
             processedTasks.set(task.id, {
               assignee: task.assignee_name,
               status: task.status,
+              seenActivityIds: new Set(activities.map(extractActivityId)),
             });
 
             if (task.assignee_name) {
@@ -350,9 +467,21 @@ async function setupRealtimeListener() {
               prev.status !== task.status &&
               task.status === 'in_progress';
 
+            const activities = Array.isArray(task.activity) ? task.activity : [];
+            const prevSeen = prev?.seenActivityIds || new Set();
+
+            // Detect newly added comments
+            const newComments = activities.filter((a) => {
+              if (!a || a.type !== 'comment') return false;
+              const aid = extractActivityId(a);
+              return !prevSeen.has(aid);
+            });
+
+            // Update in-memory state
             processedTasks.set(task.id, {
               assignee: task.assignee_name,
               status: task.status,
+              seenActivityIds: new Set(activities.map(extractActivityId)),
             });
 
             if (isNewAssignee) {
@@ -361,6 +490,12 @@ async function setupRealtimeListener() {
             } else if (isStatusChangedToWork) {
               console.log(`[REALTIME] Задача TASK-${task.numeric_id} переведена в работу`);
               await notifyAssignee(task, 'status');
+            }
+
+            // Send comment notifications
+            for (const comment of newComments) {
+              console.log(`[REALTIME] Новый комментарий в TASK-${task.numeric_id} от ${comment.author_name}`);
+              await handleCommentNotification(task, comment);
             }
           }
         } catch (err) {
@@ -381,16 +516,19 @@ async function startPollingFallback() {
         .from('tasks')
         .select('*')
         .order('updated_at', { ascending: false })
-        .limit(20);
+        .limit(30);
 
       if (!recentTasks) return;
 
       for (const task of recentTasks) {
+        const activities = Array.isArray(task.activity) ? task.activity : [];
+
         if (!processedTasks.has(task.id)) {
           // New task discovered via polling
           processedTasks.set(task.id, {
             assignee: task.assignee_name,
             status: task.status,
+            seenActivityIds: new Set(activities.map(extractActivityId)),
           });
           if (task.assignee_name) {
             console.log(`[POLL] Обнаружена новая задача TASK-${task.numeric_id} для ${task.assignee_name}`);
@@ -398,13 +536,29 @@ async function startPollingFallback() {
           }
         } else {
           const prev = processedTasks.get(task.id);
-          if (task.assignee_name && prev.assignee !== task.assignee_name) {
-            processedTasks.set(task.id, {
-              assignee: task.assignee_name,
-              status: task.status,
-            });
+          const isNewAssignee = task.assignee_name && prev.assignee !== task.assignee_name;
+          const prevSeen = prev.seenActivityIds || new Set();
+
+          const newComments = activities.filter((a) => {
+            if (!a || a.type !== 'comment') return false;
+            const aid = extractActivityId(a);
+            return !prevSeen.has(aid);
+          });
+
+          processedTasks.set(task.id, {
+            assignee: task.assignee_name,
+            status: task.status,
+            seenActivityIds: new Set(activities.map(extractActivityId)),
+          });
+
+          if (isNewAssignee) {
             console.log(`[POLL] Задача TASK-${task.numeric_id} назначена на ${task.assignee_name}`);
             await notifyAssignee(task, 'reassigned');
+          }
+
+          for (const comment of newComments) {
+            console.log(`[POLL] Новый комментарий в TASK-${task.numeric_id} от ${comment.author_name}`);
+            await handleCommentNotification(task, comment);
           }
         }
       }
