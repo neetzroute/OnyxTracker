@@ -60,7 +60,7 @@ export const Header: React.FC = () => {
         <div className="flex items-center justify-between h-14 sm:h-16 gap-2 sm:gap-4">
           
           {/* Logo */}
-          <div className="flex items-center gap-6 min-w-0">
+          <div className="flex items-center gap-4 min-w-0">
             <div className="flex items-center gap-2 sm:gap-2.5 select-none shrink-0">
               <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-teal-500/10 border border-teal-500/20 flex items-center justify-center text-teal-400">
                 <Layers className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -70,21 +70,21 @@ export const Header: React.FC = () => {
               </span>
             </div>
 
-            {/* Quick Metrics (Active stages only) */}
-            <div className="hidden lg:flex items-center gap-2 text-xs">
-              <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-300">
-                <span className="w-2 h-2 rounded-full bg-zinc-500"></span>
-                <span>К выполнению:</span>
+            {/* Quick Metrics (Active stages only, shown on xl+ so header never overlaps) */}
+            <div className="hidden xl:flex items-center gap-1.5 text-xs shrink-0">
+              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-300 whitespace-nowrap">
+                <span className="w-2 h-2 rounded-full bg-zinc-500 shrink-0"></span>
+                <span>К вып.:</span>
                 <span className="font-semibold text-white">{todoCount}</span>
               </div>
-              <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-300">
-                <span className="w-2 h-2 rounded-full bg-teal-400"></span>
+              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-300 whitespace-nowrap">
+                <span className="w-2 h-2 rounded-full bg-teal-400 shrink-0"></span>
                 <span>В работе:</span>
                 <span className="font-semibold text-teal-400">{inProgressCount}</span>
               </div>
-              <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-300">
-                <span className="w-2 h-2 rounded-full bg-amber-400"></span>
-                <span>На проверке:</span>
+              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-300 whitespace-nowrap">
+                <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>
+                <span>Проверка:</span>
                 <span className="font-semibold text-amber-400">{reviewCount}</span>
               </div>
             </div>
