@@ -108,3 +108,35 @@ drop policy if exists "Public upload attachments" on storage.objects;
 create policy "Public upload attachments"
 on storage.objects for insert to anon, authenticated
 with check (bucket_id = 'attachments');
+
+-- 9. One-time Telegram Bot authentication sessions
+create table if not exists public.telegram_auth_sessions (
+  token text primary key,
+  status text not null default 'pending' check (status in ('pending', 'approved', 'used', 'expired')),
+  username text,
+  role text check (role is null or role in ('admin', 'developer')),
+  telegram_chat_id text,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null
+);
+
+grant all on table public.telegram_auth_sessions to anon, authenticated;
+alter table public.telegram_auth_sessions enable row level security;
+
+drop policy if exists "Allow telegram auth sessions for anon key" on public.telegram_auth_sessions;
+create policy "Allow telegram auth sessions for anon key"
+on public.telegram_auth_sessions for all to anon, authenticated using (true) with check (true);
+
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'telegram_auth_sessions'
+  ) then
+    alter publication supabase_realtime add table public.telegram_auth_sessions;
+  end if;
+end;
+$$;

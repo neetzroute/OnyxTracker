@@ -2,6 +2,7 @@ import { Bot } from 'grammy';
 import { createClient } from '@supabase/supabase-js';
 import WebSocket from 'ws';
 import dotenv from 'dotenv';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -219,8 +220,115 @@ const STATUS_LABELS = {
   done: '✅ Завершено',
 };
 
-// Bot Command: /start
+// Helper: fetch bound user row (username + role) directly from DB by Telegram Chat ID
+async function getBoundUserFromDb(chatId) {
+  try {
+    const { data, error } = await supabase
+      .from('users')
+      .select('username, role, telegram_chat_id')
+      .eq('telegram_chat_id', String(chatId))
+      .maybeSingle();
+    if (!error && data && data.username) {
+      return data;
+    }
+  } catch {}
+  return null;
+}
+
+// Helper: build magic login URL (?tg_auth=TOKEN)
+function getMagicLoginUrl(token) {
+  try {
+    const u = new URL(SITE_URL);
+    u.searchParams.set('tg_auth', token);
+    return u.toString();
+  } catch {
+    const base = SITE_URL.endsWith('/') ? SITE_URL : `${SITE_URL}/`;
+    return `${base}?tg_auth=${token}`;
+  }
+}
+
+// Bot Command: /start (also handles /start login_<TOKEN> for web login)
 bot.command('start', async (ctx) => {
+  const startPayload = ctx.match?.trim();
+
+  // Handle web login confirmation: /start login_<TOKEN>
+  if (startPayload && startPayload.startsWith('login_')) {
+    const token = startPayload.slice('login_'.length).trim();
+    if (!token) {
+      return ctx.reply('❌ Некорректный токен входа.');
+    }
+
+    const boundUser = await getBoundUserFromDb(ctx.chat.id);
+    if (!boundUser) {
+      return ctx.reply(
+        `⚠️ *Ваш Telegram ещё не привязан к аккаунту Onyx Tracker!*\n\n` +
+        `Сначала привяжите аккаунт командой:\n` +
+        `\`/bind <логин> <пароль>\`\n\n` +
+        `После привязки снова нажмите «Войти через Telegram» на сайте или используйте команду /login.`,
+        { parse_mode: 'Markdown' }
+      );
+    }
+
+    try {
+      const { data: session, error: fetchErr } = await supabase
+        .from('telegram_auth_sessions')
+        .select('*')
+        .eq('token', token)
+        .maybeSingle();
+
+      if (fetchErr) {
+        if (fetchErr.message?.includes('telegram_auth_sessions')) {
+          return ctx.reply('❌ Таблица `telegram_auth_sessions` ещё не создана в Supabase.', {
+            parse_mode: 'Markdown',
+          });
+        }
+        return ctx.reply(`❌ Ошибка проверки сессии: ${fetchErr.message}`);
+      }
+
+      if (!session) {
+        return ctx.reply('❌ Сессия входа не найдена. Попробуйте нажать «Войти через Telegram» на сайте ещё раз.');
+      }
+
+      if (session.status !== 'pending') {
+        return ctx.reply('⚠️ Эта ссылка для входа уже использована.');
+      }
+
+      if (session.expires_at && new Date(session.expires_at).getTime() < Date.now()) {
+        await supabase
+          .from('telegram_auth_sessions')
+          .update({ status: 'expired' })
+          .eq('token', token);
+        return ctx.reply('⏰ Время действия ссылки истекло. Нажмите «Войти через Telegram» на сайте ещё раз.');
+      }
+
+      const { error: updateErr } = await supabase
+        .from('telegram_auth_sessions')
+        .update({
+          status: 'approved',
+          username: boundUser.username,
+          role: boundUser.role || 'developer',
+          telegram_chat_id: String(ctx.chat.id),
+        })
+        .eq('token', token);
+
+      if (updateErr) {
+        return ctx.reply(`❌ Ошибка подтверждения входа: ${updateErr.message}`);
+      }
+
+      console.log(`[AUTH] ✅ Подтверждён вход на сайт для ${boundUser.username} (chatId: ${ctx.chat.id})`);
+
+      return ctx.reply(
+        `✅ *Вход в Onyx Tracker подтверждён!*\n\n` +
+        `👤 Пользователь: *${boundUser.username}*\n` +
+        `Можете вернуться в браузер — страница откроется автоматически.`,
+        { parse_mode: 'Markdown' }
+      );
+    } catch (err) {
+      console.error('[AUTH ERROR]', err);
+      return ctx.reply(`❌ Произошла ошибка при подтверждении входа: ${err.message}`);
+    }
+  }
+
   const currentUsername = await getUsernameByChatId(ctx.chat.id);
 
   let message = `👋 *Привет! Я бот системы Onyx Tracker.*\n\n`;
@@ -229,6 +337,7 @@ bot.command('start', async (ctx) => {
   if (currentUsername) {
     message += `✅ Сейчас ты привязан к пользователю в БД: *${currentUsername}*\n\n`;
     message += `Команды:\n`;
+    message += `• /login — получить одноразовую ссылку для входа на сайт\n`;
     message += `• /tasks — посмотреть твои активные задачи\n`;
     message += `• /bind <логин> <пароль> — сменить привязку аккаунта\n`;
     message += `• /unbind — отвязать Telegram от аккаунта`;
@@ -240,6 +349,54 @@ bot.command('start', async (ctx) => {
   }
 
   await ctx.reply(message, { parse_mode: 'Markdown' });
+});
+
+// Bot Command: /login — generate one-time magic login link to Onyx Tracker
+bot.command('login', async (ctx) => {
+  const boundUser = await getBoundUserFromDb(ctx.chat.id);
+  if (!boundUser) {
+    return ctx.reply(
+      `⚠️ Сначала привяжите свой аккаунт командой:\n\`/bind <логин> <пароль>\``,
+      { parse_mode: 'Markdown' }
+    );
+  }
+
+  try {
+    const token = crypto.randomBytes(18).toString('hex');
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+
+    const { error } = await supabase.from('telegram_auth_sessions').insert({
+      token,
+      status: 'approved',
+      username: boundUser.username,
+      role: boundUser.role || 'developer',
+      telegram_chat_id: String(ctx.chat.id),
+      expires_at: expiresAt,
+    });
+
+    if (error) {
+      if (error.message?.includes('telegram_auth_sessions')) {
+        return ctx.reply('❌ Таблица `telegram_auth_sessions` ещё не создана в Supabase.', {
+          parse_mode: 'Markdown',
+        });
+      }
+      return ctx.reply(`❌ Ошибка создания ссылки входа: ${error.message}`);
+    }
+
+    const magicUrl = getMagicLoginUrl(token);
+    console.log(`[AUTH] 🔗 Создана ссылка входа /login для ${boundUser.username}`);
+
+    await ctx.reply(
+      `🔑 *Одноразовая ссылка для входа в Onyx Tracker*\n\n` +
+      `👤 Пользователь: *${boundUser.username}*\n` +
+      `⏳ Действует 5 минут (одноразовая)\n\n` +
+      `👉 [Войти в Onyx Tracker](${magicUrl})`,
+      { parse_mode: 'Markdown', disable_web_page_preview: true }
+    );
+  } catch (err) {
+    console.error('[LOGIN CMD ERROR]', err);
+    await ctx.reply(`❌ Ошибка генерации ссылки: ${err.message}`);
+  }
 });
 
 // Bot Command: /bind <username> <password>

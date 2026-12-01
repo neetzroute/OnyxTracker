@@ -16,6 +16,7 @@ interface AuthContextType {
     roleInput?: UserRole,
     adminPinInput?: string
   ) => { success: boolean; message?: string };
+  loginWithTelegram: (username: string, role?: UserRole) => void;
   registerUser: (
     newUsername: string,
     role?: UserRole
@@ -58,8 +59,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const saved = localStorage.getItem(SESSION_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        // Verify user is among allowed usernames
-        if (ALLOWED_USERNAMES.some((u) => u.toLowerCase() === parsed.nickname?.toLowerCase())) {
+        if (parsed && typeof parsed.nickname === 'string' && parsed.nickname.trim()) {
           return parsed;
         }
       }
@@ -68,6 +68,76 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     return null;
   });
+
+  const loginWithTelegram = (username: string, role?: UserRole) => {
+    const clean = username.trim();
+    if (!clean) return;
+    const canonical = findAllowedUsername(clean) || clean;
+    const existingCred = credentials[canonical];
+    const resolvedRole: UserRole = role || existingCred?.role || 'developer';
+
+    const colors: Record<string, string> = {
+      NetzRoute: '#38aafb',
+      Avrin: '#10b981',
+      Kirik: '#8b5cf6',
+    };
+
+    const newUser: User = {
+      nickname: canonical,
+      role: resolvedRole,
+      avatarColor: colors[canonical] || '#38aafb',
+    };
+
+    setCurrentUser(newUser);
+  };
+
+  // Handle one-time Telegram Magic Link (?tg_auth=<TOKEN>) from /login command in bot
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const tgToken = params.get('tg_auth')?.trim();
+    if (!tgToken) return;
+
+    const cleanUrl = () => {
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('tg_auth');
+        window.history.replaceState({}, '', url.toString());
+      } catch {}
+    };
+
+    const supabase = storageManager.getSupabaseClient();
+    if (!supabase) {
+      cleanUrl();
+      return;
+    }
+
+    (async () => {
+      try {
+        const { data, error } = await supabase
+          .from('telegram_auth_sessions')
+          .select('*')
+          .eq('token', tgToken)
+          .maybeSingle();
+
+        if (!error && data && data.status === 'approved' && data.username) {
+          const notExpired = !data.expires_at || new Date(data.expires_at).getTime() > Date.now();
+          if (notExpired) {
+            await supabase
+              .from('telegram_auth_sessions')
+              .update({ status: 'used' })
+              .eq('token', tgToken);
+
+            loginWithTelegram(data.username, (data.role as UserRole) || 'developer');
+          }
+        }
+      } catch (err) {
+        console.warn('Telegram magic link auth error:', err);
+      } finally {
+        cleanUrl();
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const findAllowedUsername = (usernameInput: string): string | null => {
     const trimmed = usernameInput.trim().toLowerCase();
@@ -303,6 +373,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isDeveloper: currentUser?.role === 'developer',
         registeredUsers: Object.values(credentials),
         login,
+        loginWithTelegram,
         registerUser,
         logout,
         verifyAdminPin,
