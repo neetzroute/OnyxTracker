@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useTasks } from './context/TaskContext';
 import { useAuth } from './context/AuthContext';
 import { Header } from './components/Header';
@@ -15,6 +15,7 @@ import { Loader2 } from 'lucide-react';
 
 export const App: React.FC = () => {
   const { currentUser } = useAuth();
+  const [showEasterEgg, setShowEasterEgg] = useState(false);
   const {
     viewMode,
     setViewMode,
@@ -29,6 +30,10 @@ export const App: React.FC = () => {
   // Global hotkeys (active only when logged in)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowEasterEgg(false);
+      }
+
       if (!currentUser) return;
 
       const target = e.target as HTMLElement;
@@ -38,6 +43,7 @@ export const App: React.FC = () => {
         target.isContentEditable;
 
       if (e.key === 'Escape') {
+        setShowEasterEgg(false);
         setSelectedTaskId(null);
         setCompleteModalTaskId(null);
         setIsCreateModalOpen(false);
@@ -116,6 +122,30 @@ export const App: React.FC = () => {
       <SettingsModal />
       {/* AuthModal will appear mandatorily if !currentUser */}
       <AuthModal />
+
+      {/* Invisible secret button in top-left corner */}
+      <button
+        type="button"
+        aria-hidden="true"
+        tabIndex={-1}
+        onClick={() => setShowEasterEgg(true)}
+        className="fixed top-0 left-0 z-[60] w-6 h-6 opacity-0 bg-transparent border-0 p-0 cursor-default focus:outline-none select-none"
+      />
+
+      {/* Easter egg image overlay */}
+      {showEasterEgg && (
+        <div
+          onClick={() => setShowEasterEgg(false)}
+          className="fixed inset-0 z-[120] bg-black/90 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in cursor-pointer"
+        >
+          <img
+            src="./111.webp"
+            alt=""
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-[92vw] max-h-[92vh] object-contain rounded-xl shadow-2xl cursor-default"
+          />
+        </div>
+      )}
     </div>
   );
 };
