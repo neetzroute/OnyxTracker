@@ -12,6 +12,7 @@ import { CompleteTaskModal } from './components/CompleteTaskModal';
 import { SettingsModal } from './components/SettingsModal';
 import { AuthModal } from './components/AuthModal';
 import { Loader2 } from 'lucide-react';
+import easterEggImg from '../111.webp';
 
 export const App: React.FC = () => {
   const { currentUser } = useAuth();
@@ -139,7 +140,7 @@ export const App: React.FC = () => {
           className="fixed inset-0 z-[120] bg-black/90 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in cursor-pointer"
         >
           <img
-            src="./111.webp"
+            src={easterEggImg}
             alt=""
             onClick={(e) => e.stopPropagation()}
             className="max-w-[92vw] max-h-[92vh] object-contain rounded-xl shadow-2xl cursor-default"
