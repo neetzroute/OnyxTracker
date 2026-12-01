@@ -585,6 +585,29 @@ function extractMentions(rawText) {
   return Array.from(found);
 }
 
+// Parse comma-separated assignees into a deduplicated list
+function parseAssignees(assigneeName) {
+  if (!assigneeName) return [];
+  const seen = new Set();
+  const list = [];
+  for (const part of String(assigneeName).split(',')) {
+    const clean = part.trim();
+    if (!clean) continue;
+    const lower = clean.toLowerCase();
+    if (!seen.has(lower)) {
+      seen.add(lower);
+      list.push(clean);
+    }
+  }
+  return list;
+}
+
+function hasAssignee(assigneeName, username) {
+  if (!assigneeName || !username) return false;
+  const target = username.trim().toLowerCase();
+  return parseAssignees(assigneeName).some((a) => a.toLowerCase() === target);
+}
+
 // Bot Command: /tasks
 bot.command('tasks', async (ctx) => {
   const currentUsername = await getUsernameByChatId(ctx.chat.id);
@@ -596,14 +619,15 @@ bot.command('tasks', async (ctx) => {
   }
 
   try {
-    const { data: tasks, error } = await supabase
+    const { data: allActiveTasks, error } = await supabase
       .from('tasks')
       .select('*')
-      .ilike('assignee_name', currentUsername)
       .neq('status', 'done')
       .order('numeric_id', { ascending: false });
 
-    if (error || !tasks || tasks.length === 0) {
+    const tasks = (allActiveTasks || []).filter((t) => hasAssignee(t.assignee_name, currentUsername));
+
+    if (error || tasks.length === 0) {
       return ctx.reply(`🏖 У вас нет активных задач в Onyx Tracker! Все выполнено.`);
     }
 
@@ -626,15 +650,16 @@ bot.command('tasks', async (ctx) => {
   }
 });
 
-// Notification dispatcher for task assignment / status change
-async function notifyAssignee(task, reason = 'new') {
-  if (!task || !task.assignee_name) return;
+// Notification dispatcher for task assignment / status change (supports multiple assignees)
+async function notifyAssignee(task, reason = 'new', specificRecipients = null) {
+  if (!task) return;
+  const allAssignees = parseAssignees(task.assignee_name);
+  const targets =
+    Array.isArray(specificRecipients) && specificRecipients.length > 0
+      ? specificRecipients
+      : allAssignees;
 
-  const chatId = await getChatIdForUser(task.assignee_name);
-  if (!chatId) {
-    console.log(`[BOT] Пользователь ${task.assignee_name} не привязал Telegram. Пропускаем.`);
-    return;
-  }
+  if (targets.length === 0) return;
 
   const priorityLabel = PRIORITY_LABELS[task.priority] || task.priority;
   const statusLabel = STATUS_LABELS[task.status] || task.status;
@@ -644,7 +669,7 @@ async function notifyAssignee(task, reason = 'new') {
 
   let titleText = '🚀 *Новая задача в разработке!*';
   if (reason === 'reassigned') {
-    titleText = '⚡ *Вам передали задачу!*';
+    titleText = '⚡ *Вас назначили на задачу!*';
   } else if (reason === 'status') {
     titleText = '🔄 *Статус задачи обновлен!*';
   }
@@ -653,12 +678,14 @@ async function notifyAssignee(task, reason = 'new') {
   const descSnippet = descPreview ? `_${descPreview}_\n` : '';
   const dueLine = dueStr ? `\n📅 *Дедлайн:* ${dueStr}` : '';
   const dueLinePlain = dueStr ? `\n📅 Дедлайн: ${dueStr}` : '';
+  const teamLine = allAssignees.length > 1 ? `\n👥 *Исполнители:* ${allAssignees.join(', ')}` : '';
+  const teamLinePlain = allAssignees.length > 1 ? `\n👥 Исполнители: ${allAssignees.join(', ')}` : '';
 
   const message = `${titleText}\n
 📌 *TASK-${task.numeric_id}: ${task.title}*
 ${descSnippet}⚡ *Приоритет:* ${priorityLabel}
 🎯 *Статус:* ${statusLabel}
-👤 *Поставил:* ${task.creator_name || 'Тимлид'}
+👤 *Поставил:* ${task.creator_name || 'Тимлид'}${teamLine}
 🏷 *Теги:* ${tagsStr}${dueLine}
 
 🔗 [Открыть задачу в Onyx Tracker](${taskUrl})`;
@@ -667,14 +694,22 @@ ${descSnippet}⚡ *Приоритет:* ${priorityLabel}
 📌 TASK-${task.numeric_id}: ${task.title}
 ${descPreview ? descPreview + '\n' : ''}⚡ Приоритет: ${priorityLabel}
 🎯 Статус: ${statusLabel}
-👤 Поставил: ${task.creator_name || 'Тимлид'}
+👤 Поставил: ${task.creator_name || 'Тимлид'}${teamLinePlain}
 🏷 Теги: ${tagsStr}${dueLinePlain}
 
 Задача: ${taskUrl}`;
 
-  const success = await sendTelegramMessage(chatId, message, plainFallback);
-  if (success) {
-    console.log(`[BOT] ✅ Уведомление по TASK-${task.numeric_id} успешно отправлено для ${task.assignee_name}`);
+  for (const recipient of targets) {
+    const chatId = await getChatIdForUser(recipient);
+    if (!chatId) {
+      console.log(`[BOT] Пользователь ${recipient} не привязал Telegram. Пропускаем.`);
+      continue;
+    }
+
+    const success = await sendTelegramMessage(chatId, message, plainFallback);
+    if (success) {
+      console.log(`[BOT] ✅ Уведомление по TASK-${task.numeric_id} успешно отправлено для ${recipient}`);
+    }
   }
 }
 
@@ -717,10 +752,10 @@ async function notifyComment(task, comment, recipientUsername, isMention = false
   }
 }
 
-// Route comment notification to @mentioned users, assignee, and creator (without duplicates)
+// Route comment notification to @mentioned users, all assignees, and creator (without duplicates)
 async function handleCommentNotification(task, comment) {
   const author = (comment.author_name || '').trim().toLowerCase();
-  const assignee = (task.assignee_name || '').trim();
+  const assignees = parseAssignees(task.assignee_name);
   const creator = (task.creator_name || '').trim();
 
   const notifiedLower = new Set();
@@ -739,10 +774,13 @@ async function handleCommentNotification(task, comment) {
     }
   }
 
-  // 2. Notify assignee if someone else wrote and not already pinged by mention
-  if (assignee && assignee.toLowerCase() !== author && !notifiedLower.has(assignee.toLowerCase())) {
-    notifiedLower.add(assignee.toLowerCase());
-    await notifyComment(task, comment, assignee, false);
+  // 2. Notify all assignees if someone else wrote and not already pinged by mention
+  for (const assignee of assignees) {
+    const lower = assignee.toLowerCase();
+    if (lower !== author && !notifiedLower.has(lower)) {
+      notifiedLower.add(lower);
+      await notifyComment(task, comment, assignee, false);
+    }
   }
 
   // 3. Notify creator if someone else wrote and not already notified
@@ -811,23 +849,27 @@ async function checkDeadlinesNow() {
       const dueMs = new Date(task.due_date).getTime();
       if (isNaN(dueMs)) continue;
 
-      const recipient = task.assignee_name || task.creator_name;
-      if (!recipient) continue;
+      const assignees = parseAssignees(task.assignee_name);
+      const recipients = assignees.length > 0 ? assignees : task.creator_name ? [task.creator_name] : [];
+      if (recipients.length === 0) continue;
 
       const diffHours = (dueMs - now) / (1000 * 60 * 60);
       const dueDayKey = task.due_date.slice(0, 10);
 
-      if (diffHours < 0) {
-        const key = `overdue:${task.id}:${todayKey}`;
-        if (!sentDeadlineReminders.has(key)) {
-          sentDeadlineReminders.add(key);
-          await notifyDeadline(task, recipient, 'overdue');
-        }
-      } else if (diffHours <= 24) {
-        const key = `soon:${task.id}:${dueDayKey}`;
-        if (!sentDeadlineReminders.has(key)) {
-          sentDeadlineReminders.add(key);
-          await notifyDeadline(task, recipient, 'soon');
+      for (const recipient of recipients) {
+        const lowerRec = recipient.toLowerCase();
+        if (diffHours < 0) {
+          const key = `overdue:${task.id}:${lowerRec}:${todayKey}`;
+          if (!sentDeadlineReminders.has(key)) {
+            sentDeadlineReminders.add(key);
+            await notifyDeadline(task, recipient, 'overdue');
+          }
+        } else if (diffHours <= 24) {
+          const key = `soon:${task.id}:${lowerRec}:${dueDayKey}`;
+          if (!sentDeadlineReminders.has(key)) {
+            sentDeadlineReminders.add(key);
+            await notifyDeadline(task, recipient, 'soon');
+          }
         }
       }
     }
@@ -901,9 +943,13 @@ async function setupRealtimeListener() {
             const task = payload.new;
             const prev = processedTasks.get(task.id);
 
-            const isNewAssignee = task.assignee_name && (!prev || prev.assignee !== task.assignee_name);
+            const prevAssignees = new Set(parseAssignees(prev?.assignee).map((a) => a.toLowerCase()));
+            const currentAssignees = parseAssignees(task.assignee_name);
+            const newlyAddedAssignees = currentAssignees.filter(
+              (a) => !prevAssignees.has(a.toLowerCase())
+            );
             const isStatusChangedToWork =
-              task.assignee_name &&
+              currentAssignees.length > 0 &&
               prev &&
               prev.status !== task.status &&
               task.status === 'in_progress';
@@ -925,9 +971,11 @@ async function setupRealtimeListener() {
               seenActivityIds: new Set(activities.map(extractActivityId)),
             });
 
-            if (isNewAssignee) {
-              console.log(`[REALTIME] Задача TASK-${task.numeric_id} переназначена на ${task.assignee_name}`);
-              await notifyAssignee(task, 'reassigned');
+            if (newlyAddedAssignees.length > 0) {
+              console.log(
+                `[REALTIME] В TASK-${task.numeric_id} добавлены исполнители: ${newlyAddedAssignees.join(', ')}`
+              );
+              await notifyAssignee(task, 'reassigned', newlyAddedAssignees);
             } else if (isStatusChangedToWork) {
               console.log(`[REALTIME] Задача TASK-${task.numeric_id} переведена в работу`);
               await notifyAssignee(task, 'status');
@@ -1004,7 +1052,11 @@ async function startPollingFallback() {
           }
         } else {
           const prev = processedTasks.get(task.id);
-          const isNewAssignee = task.assignee_name && prev.assignee !== task.assignee_name;
+          const prevAssignees = new Set(parseAssignees(prev?.assignee).map((a) => a.toLowerCase()));
+          const currentAssignees = parseAssignees(task.assignee_name);
+          const newlyAddedAssignees = currentAssignees.filter(
+            (a) => !prevAssignees.has(a.toLowerCase())
+          );
           const prevSeen = prev.seenActivityIds || new Set();
 
           const newComments = activities.filter((a) => {
@@ -1019,9 +1071,11 @@ async function startPollingFallback() {
             seenActivityIds: new Set(activities.map(extractActivityId)),
           });
 
-          if (isNewAssignee) {
-            console.log(`[POLL] Задача TASK-${task.numeric_id} назначена на ${task.assignee_name}`);
-            await notifyAssignee(task, 'reassigned');
+          if (newlyAddedAssignees.length > 0) {
+            console.log(
+              `[POLL] В TASK-${task.numeric_id} добавлены исполнители: ${newlyAddedAssignees.join(', ')}`
+            );
+            await notifyAssignee(task, 'reassigned', newlyAddedAssignees);
           }
 
           for (const comment of newComments) {

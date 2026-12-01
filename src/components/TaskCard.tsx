@@ -19,6 +19,7 @@ import { Task, TaskPriority } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { useTasks } from '../context/TaskContext';
 import { formatFullDateTime, formatRelativeTime, getDeadlineInfo } from '../utils/date';
+import { parseAssignees, hasAssignee } from '../utils/assignees';
 
 interface TaskCardProps {
   task: Task;
@@ -127,6 +128,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({
   };
 
   const prio = priorityConfig[task.priority] || priorityConfig.medium;
+  const assignees = parseAssignees(task.assignee_name);
   const commentCount = task.activity.filter((a) => a.type === 'comment').length;
   const unreadCount = getUnreadCommentCount(task);
   const deadlineInfo = getDeadlineInfo(task.due_date, task.status === 'done');
@@ -194,7 +196,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({
                   e.stopPropagation();
                   setShowMenu(!showMenu);
                 }}
-                className="p-1 rounded-md hover:bg-zinc-800 text-zinc-500 hover:text-zinc-300 opacity-0 group-hover:opacity-100 transition-opacity"
+                className="p-1 rounded-md hover:bg-zinc-800 text-zinc-500 hover:text-zinc-300 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
                 title="Опции"
               >
                 <MoreVertical className="w-3.5 h-3.5" />
@@ -300,13 +302,34 @@ export const TaskCard: React.FC<TaskCardProps> = ({
       <div className="pt-3 border-t border-zinc-800/80 flex flex-col gap-2.5">
         <div className="flex items-center justify-between text-xs text-zinc-400">
           
-          {/* Assignee */}
-          <div className="flex items-center gap-2">
-            <div className="w-5 h-5 rounded-full bg-zinc-800 border border-zinc-700 flex items-center justify-center text-[10px] font-bold text-zinc-300">
-              {task.assignee_name ? task.assignee_name.charAt(0).toUpperCase() : '?'}
+          {/* Assignees */}
+          <div
+            className="flex items-center gap-2 min-w-0"
+            title={assignees.length > 0 ? assignees.join(', ') : 'Не назначен'}
+          >
+            <div className="flex items-center -space-x-1.5 shrink-0">
+              {assignees.length > 0 ? (
+                assignees.slice(0, 3).map((name) => (
+                  <div
+                    key={name}
+                    className="w-5 h-5 rounded-full bg-zinc-800 border border-zinc-700 flex items-center justify-center text-[10px] font-bold text-zinc-300 ring-1 ring-zinc-900"
+                  >
+                    {name.charAt(0).toUpperCase()}
+                  </div>
+                ))
+              ) : (
+                <div className="w-5 h-5 rounded-full bg-zinc-800 border border-zinc-700 flex items-center justify-center text-[10px] font-bold text-zinc-500">
+                  ?
+                </div>
+              )}
+              {assignees.length > 3 && (
+                <div className="w-5 h-5 rounded-full bg-teal-500/20 border border-teal-500/40 flex items-center justify-center text-[9px] font-bold text-teal-300 ring-1 ring-zinc-900">
+                  +{assignees.length - 3}
+                </div>
+              )}
             </div>
-            <span className="text-xs text-zinc-300 truncate max-w-[110px]">
-              {task.assignee_name || 'Не назначен'}
+            <span className="text-xs text-zinc-300 truncate max-w-[125px]">
+              {assignees.length > 0 ? assignees.join(', ') : 'Не назначен'}
             </span>
           </div>
 
@@ -342,7 +365,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({
         </div>
 
         {/* Action Button */}
-        {task.status === 'todo' && (!task.assignee_name || task.assignee_name !== currentUser?.nickname) && (
+        {task.status === 'todo' && !hasAssignee(task.assignee_name, currentUser?.nickname) && (
           <button
             onClick={handleClaim}
             className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium border border-zinc-700 transition-colors"

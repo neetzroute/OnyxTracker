@@ -7,6 +7,7 @@ import { TaskCard } from './TaskCard';
 interface ColumnConfig {
   id: TaskStatus;
   title: string;
+  shortTitle: string;
   icon: React.ReactNode;
   headerBorder: string;
   pillBg: string;
@@ -17,6 +18,7 @@ const COLUMNS: ColumnConfig[] = [
   {
     id: 'todo',
     title: 'К выполнению',
+    shortTitle: 'К вып.',
     icon: <Circle className="w-3.5 h-3.5 text-zinc-400" />,
     headerBorder: 'border-t-zinc-600',
     pillBg: 'bg-zinc-800 text-zinc-300',
@@ -24,6 +26,7 @@ const COLUMNS: ColumnConfig[] = [
   {
     id: 'in_progress',
     title: 'В работе',
+    shortTitle: 'В работе',
     icon: <PlayCircle className="w-3.5 h-3.5 text-teal-400" />,
     headerBorder: 'border-t-teal-500',
     pillBg: 'bg-teal-500/10 text-teal-400 border border-teal-500/20',
@@ -31,6 +34,7 @@ const COLUMNS: ColumnConfig[] = [
   {
     id: 'review',
     title: 'На проверке / Релиз',
+    shortTitle: 'Проверка',
     icon: <Eye className="w-3.5 h-3.5 text-amber-400" />,
     headerBorder: 'border-t-amber-500',
     pillBg: 'bg-amber-500/10 text-amber-400 border border-amber-500/20',
@@ -41,6 +45,7 @@ export const KanbanBoard: React.FC = () => {
   const { filteredTasks, setIsCreateModalOpen, changeTaskStatus } = useTasks();
   const [dragOverCol, setDragOverCol] = useState<TaskStatus | null>(null);
   const [draggingTaskId, setDraggingTaskId] = useState<string | null>(null);
+  const [mobileCol, setMobileCol] = useState<TaskStatus>('todo');
 
   const handleDragOver = (e: React.DragEvent, colId: TaskStatus) => {
     e.preventDefault();
@@ -70,8 +75,34 @@ export const KanbanBoard: React.FC = () => {
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-start">
+    <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6">
+      {/* Mobile Column Switcher Tabs (< md) */}
+      <div className="md:hidden grid grid-cols-3 gap-1.5 mb-3">
+        {COLUMNS.map((col) => {
+          const count = filteredTasks.filter((t) => t.status === col.id).length;
+          const active = mobileCol === col.id;
+          return (
+            <button
+              key={col.id}
+              type="button"
+              onClick={() => setMobileCol(col.id)}
+              className={`flex items-center justify-center gap-1.5 px-2 py-2 rounded-xl border text-xs font-semibold transition-all ${
+                active
+                  ? 'bg-zinc-900 border-teal-500/50 text-white shadow-sm'
+                  : 'bg-zinc-900/40 border-zinc-800/80 text-zinc-400'
+              }`}
+            >
+              {col.icon}
+              <span className="truncate">{col.shortTitle}</span>
+              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${col.pillBg}`}>
+                {count}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5 items-start">
         {COLUMNS.map((col) => {
           const colTasks = filteredTasks.filter((t) => t.status === col.id);
           const isDropTarget = dragOverCol === col.id;
@@ -82,7 +113,9 @@ export const KanbanBoard: React.FC = () => {
               onDragOver={(e) => handleDragOver(e, col.id)}
               onDragLeave={(e) => handleDragLeave(e, col.id)}
               onDrop={(e) => handleDrop(e, col.id)}
-              className={`flex flex-col bg-zinc-900/40 border rounded-2xl p-4 border-t-2 ${col.headerBorder} min-h-[550px] shadow-sm transition-all duration-150 ${
+              className={`${
+                mobileCol === col.id ? 'flex' : 'hidden md:flex'
+              } flex-col bg-zinc-900/40 border rounded-2xl p-3.5 sm:p-4 border-t-2 ${col.headerBorder} min-h-[340px] md:min-h-[550px] shadow-sm transition-all duration-150 ${
                 isDropTarget
                   ? 'border-teal-500/70 bg-teal-500/5 ring-2 ring-teal-500/20'
                   : 'border-zinc-800/80'

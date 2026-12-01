@@ -16,6 +16,7 @@ import { useTasks } from '../context/TaskContext';
 import { useAuth } from '../context/AuthContext';
 import { TaskPriority } from '../types';
 import { formatFullDateTime, formatShortDate } from '../utils/date';
+import { parseAssignees, hasAssignee } from '../utils/assignees';
 
 type DatePreset = 'all' | '7d' | '30d' | 'custom';
 
@@ -73,8 +74,8 @@ export const AnalyticsView: React.FC = () => {
 
       if (assigneeFilter !== 'all') {
         if (assigneeFilter === 'unassigned') {
-          if (task.assignee_name) return false;
-        } else if ((task.assignee_name || '').toLowerCase() !== assigneeFilter.toLowerCase()) {
+          if (parseAssignees(task.assignee_name).length > 0) return false;
+        } else if (!hasAssignee(task.assignee_name, assigneeFilter)) {
           return false;
         }
       }
@@ -150,18 +151,21 @@ export const AnalyticsView: React.FC = () => {
     });
 
     tasks.forEach((t) => {
-      if (!t.assignee_name) return;
-      const entry = ensure(t.assignee_name);
-      if (t.status === 'todo') entry.todo++;
-      else if (t.status === 'in_progress') entry.inProgress++;
-      else if (t.status === 'review') entry.review++;
-      else if (t.status === 'done') {
-        entry.doneTotal++;
-        const ts = new Date(t.completed_at || t.updated_at).getTime();
-        const inRange =
-          (rangeStartMs === null || ts >= rangeStartMs) &&
-          (rangeEndMs === null || ts <= rangeEndMs);
-        if (inRange) entry.doneInRange++;
+      const assignees = parseAssignees(t.assignee_name);
+      if (assignees.length === 0) return;
+      for (const name of assignees) {
+        const entry = ensure(name);
+        if (t.status === 'todo') entry.todo++;
+        else if (t.status === 'in_progress') entry.inProgress++;
+        else if (t.status === 'review') entry.review++;
+        else if (t.status === 'done') {
+          entry.doneTotal++;
+          const ts = new Date(t.completed_at || t.updated_at).getTime();
+          const inRange =
+            (rangeStartMs === null || ts >= rangeStartMs) &&
+            (rangeEndMs === null || ts <= rangeEndMs);
+          if (inRange) entry.doneInRange++;
+        }
       }
     });
 
@@ -174,7 +178,7 @@ export const AnalyticsView: React.FC = () => {
   const allAssignees = useMemo(() => {
     const names = new Set<string>();
     doneTasks.forEach((t) => {
-      if (t.assignee_name) names.add(t.assignee_name);
+      parseAssignees(t.assignee_name).forEach((name) => names.add(name));
     });
     return Array.from(names).sort();
   }, [doneTasks]);
@@ -187,9 +191,9 @@ export const AnalyticsView: React.FC = () => {
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+    <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-4 sm:space-y-6">
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <div className="bg-zinc-900/60 border border-zinc-800 rounded-2xl p-4 flex items-center justify-between">
           <div>
             <p className="text-xs text-zinc-400 mb-1">Закрыто за 7 дней</p>
@@ -442,8 +446,67 @@ export const AnalyticsView: React.FC = () => {
           </div>
         </div>
 
-        {/* Table */}
-        <div className="overflow-x-auto">
+        {/* Mobile Archive Cards (< md) */}
+        <div className="md:hidden divide-y divide-zinc-800/60">
+          {filteredDoneTasks.length > 0 ? (
+            filteredDoneTasks.map((task) => {
+              const prio = priorityBadges[task.priority] || priorityBadges.medium;
+              const completedIso = task.completed_at || task.updated_at;
+              const assignees = parseAssignees(task.assignee_name);
+
+              return (
+                <div
+                  key={task.id}
+                  onClick={() => setSelectedTaskId(task.id)}
+                  className="p-3.5 space-y-2 active:bg-zinc-850/60 cursor-pointer"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono text-xs font-semibold text-teal-400">
+                        {task.id}
+                      </span>
+                      <span
+                        className={`inline-block px-2 py-0.5 rounded-md text-[10px] font-medium border ${prio.class}`}
+                      >
+                        {prio.label}
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-zinc-400 font-mono">
+                      {formatShortDate(completedIso)}
+                    </span>
+                  </div>
+                  <div className="text-xs font-semibold text-zinc-100 font-manrope leading-snug">
+                    {task.title}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-400">
+                    <span className="truncate">
+                      {assignees.length > 0 ? assignees.join(', ') : 'Не назначен'}
+                    </span>
+                    {task.release_url && (
+                      <a
+                        href={task.release_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="inline-flex items-center gap-1 text-teal-400 font-mono shrink-0"
+                      >
+                        <LinkIcon className="w-3 h-3" />
+                        <span>Релиз</span>
+                      </a>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          ) : (
+            <div className="py-10 text-center text-xs text-zinc-500">
+              Завершённых задач за выбранный период нет
+            </div>
+          )}
+        </div>
+
+        {/* Desktop Table (md+) */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="border-b border-zinc-800 bg-zinc-950/70 text-zinc-400 font-medium">
@@ -495,12 +558,35 @@ export const AnalyticsView: React.FC = () => {
                         )}
                       </td>
                       <td className="py-3 px-3">
-                        <div className="flex items-center gap-1.5 text-zinc-300">
-                          <div className="w-5 h-5 rounded-full bg-zinc-800 border border-zinc-700 flex items-center justify-center text-[10px] font-bold text-zinc-300">
-                            {task.assignee_name ? task.assignee_name.charAt(0).toUpperCase() : '?'}
-                          </div>
-                          <span className="truncate">{task.assignee_name || 'Не назначен'}</span>
-                        </div>
+                        {(() => {
+                          const assignees = parseAssignees(task.assignee_name);
+                          return (
+                            <div
+                              className="flex items-center gap-1.5 text-zinc-300"
+                              title={assignees.length > 0 ? assignees.join(', ') : 'Не назначен'}
+                            >
+                              <div className="flex items-center -space-x-1.5 shrink-0">
+                                {assignees.length > 0 ? (
+                                  assignees.slice(0, 3).map((name) => (
+                                    <div
+                                      key={name}
+                                      className="w-5 h-5 rounded-full bg-zinc-800 border border-zinc-700 flex items-center justify-center text-[10px] font-bold text-zinc-300 ring-1 ring-zinc-950"
+                                    >
+                                      {name.charAt(0).toUpperCase()}
+                                    </div>
+                                  ))
+                                ) : (
+                                  <div className="w-5 h-5 rounded-full bg-zinc-800 border border-zinc-700 flex items-center justify-center text-[10px] font-bold text-zinc-500">
+                                    ?
+                                  </div>
+                                )}
+                              </div>
+                              <span className="truncate">
+                                {assignees.length > 0 ? assignees.join(', ') : 'Не назначен'}
+                              </span>
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td className="py-3 px-3">
                         {task.release_url ? (

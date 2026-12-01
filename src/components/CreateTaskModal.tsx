@@ -1,12 +1,15 @@
-import React, { useState } from 'react';
-import { Plus, X, CheckSquare, Image as ImageIcon, Loader2, Calendar } from 'lucide-react';
+import React, { useState, useMemo } from 'react';
+import { Plus, X, CheckSquare, Image as ImageIcon, Loader2, Calendar, Users } from 'lucide-react';
 import { useTasks } from '../context/TaskContext';
+import { useAuth } from '../context/AuthContext';
 import { TaskPriority } from '../types';
 import { uploadTaskImage, extractImageFromPaste } from '../services/imageUpload';
 import { fromDateInputValue } from '../utils/date';
+import { formatAssignees } from '../utils/assignees';
 
 export const CreateTaskModal: React.FC = () => {
-  const { isCreateModalOpen, setIsCreateModalOpen, createTask } = useTasks();
+  const { isCreateModalOpen, setIsCreateModalOpen, createTask, tasks } = useTasks();
+  const { registeredUsers } = useAuth();
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -14,10 +17,22 @@ export const CreateTaskModal: React.FC = () => {
   const [tagInput, setTagInput] = useState('');
   // No tags by default as requested:
   const [tags, setTags] = useState<string[]>([]);
-  const [assigneeName, setAssigneeName] = useState('');
+  const [assignees, setAssignees] = useState<string[]>([]);
+  const [customAssigneeInput, setCustomAssigneeInput] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [uploadingImg, setUploadingImg] = useState(false);
   const [loading, setLoading] = useState(false);
+
+  const teamMembers = useMemo(() => {
+    const map = new Map<string, string>();
+    registeredUsers.forEach((u) => {
+      if (u.username) map.set(u.username.toLowerCase(), u.username);
+    });
+    tasks.forEach((t) => {
+      if (t.creator_name) map.set(t.creator_name.toLowerCase(), t.creator_name);
+    });
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
+  }, [registeredUsers, tasks]);
 
   if (!isCreateModalOpen) return null;
 
@@ -26,8 +41,27 @@ export const CreateTaskModal: React.FC = () => {
     setTitle('');
     setDescription('');
     setTags([]);
-    setAssigneeName('');
+    setAssignees([]);
+    setCustomAssigneeInput('');
     setDueDate('');
+  };
+
+  const toggleAssignee = (name: string) => {
+    const lower = name.toLowerCase();
+    setAssignees((prev) =>
+      prev.some((a) => a.toLowerCase() === lower)
+        ? prev.filter((a) => a.toLowerCase() !== lower)
+        : [...prev, name]
+    );
+  };
+
+  const handleAddCustomAssignee = () => {
+    const clean = customAssigneeInput.trim().replace(/,/g, '');
+    if (!clean) return;
+    if (!assignees.some((a) => a.toLowerCase() === clean.toLowerCase())) {
+      setAssignees((prev) => [...prev, clean]);
+    }
+    setCustomAssigneeInput('');
   };
 
   const handleInsertImageFile = async (file: File) => {
@@ -78,12 +112,18 @@ export const CreateTaskModal: React.FC = () => {
 
     setLoading(true);
     try {
+      const finalAssignees = [...assignees];
+      const pendingCustom = customAssigneeInput.trim().replace(/,/g, '');
+      if (pendingCustom && !finalAssignees.some((a) => a.toLowerCase() === pendingCustom.toLowerCase())) {
+        finalAssignees.push(pendingCustom);
+      }
+
       await createTask({
         title: title.trim(),
         description: description.trim(),
         priority,
         tags,
-        assignee_name: assigneeName.trim() || null,
+        assignee_name: formatAssignees(finalAssignees),
         due_date: fromDateInputValue(dueDate),
       });
       handleClose();
@@ -101,7 +141,7 @@ export const CreateTaskModal: React.FC = () => {
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl p-6 space-y-5 animate-scale-in"
+        className="w-full max-w-xl max-h-[90vh] overflow-y-auto bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl p-6 space-y-5 animate-scale-in"
       >
         <div className="flex items-center justify-between border-b border-zinc-800 pb-3.5">
           <div className="flex items-center gap-2.5">
@@ -199,8 +239,8 @@ export const CreateTaskModal: React.FC = () => {
             </div>
           </div>
 
-          {/* Priority, Assignee & Deadline Row */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {/* Priority & Deadline Row */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <label className="font-semibold text-zinc-300">Приоритет</label>
               <select
@@ -216,17 +256,6 @@ export const CreateTaskModal: React.FC = () => {
             </div>
 
             <div className="space-y-1.5">
-              <label className="font-semibold text-zinc-300">Исполнитель</label>
-              <input
-                type="text"
-                placeholder="Имя разработчика"
-                value={assigneeName}
-                onChange={(e) => setAssigneeName(e.target.value)}
-                className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-teal-500"
-              />
-            </div>
-
-            <div className="space-y-1.5">
               <label className="font-semibold text-zinc-300 flex items-center gap-1">
                 <Calendar className="w-3.5 h-3.5 text-teal-400" />
                 <span>Дедлайн</span>
@@ -237,6 +266,81 @@ export const CreateTaskModal: React.FC = () => {
                 onChange={(e) => setDueDate(e.target.value)}
                 className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs text-zinc-200 focus:outline-none focus:border-teal-500 [color-scheme:dark]"
               />
+            </div>
+          </div>
+
+          {/* Multi-Assignees Selector */}
+          <div className="space-y-2">
+            <label className="font-semibold text-zinc-300 flex items-center gap-1.5">
+              <Users className="w-3.5 h-3.5 text-teal-400" />
+              <span>Исполнители ({assignees.length})</span>
+            </label>
+
+            {assignees.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {assignees.map((name) => (
+                  <span
+                    key={name}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-teal-500/15 border border-teal-500/35 text-teal-200 text-xs font-medium"
+                  >
+                    <span className="w-4 h-4 rounded-full bg-teal-500/30 flex items-center justify-center text-[10px] font-bold">
+                      {name.charAt(0).toUpperCase()}
+                    </span>
+                    <span>{name}</span>
+                    <button
+                      type="button"
+                      onClick={() => toggleAssignee(name)}
+                      className="text-teal-300/70 hover:text-rose-400"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {teamMembers.map((member) => {
+                const isSelected = assignees.some((a) => a.toLowerCase() === member.toLowerCase());
+                return (
+                  <button
+                    key={member}
+                    type="button"
+                    onClick={() => toggleAssignee(member)}
+                    className={`px-2.5 py-1 rounded-xl border text-xs font-medium transition-all ${
+                      isSelected
+                        ? 'bg-teal-500/20 border-teal-500/50 text-teal-300'
+                        : 'bg-zinc-900 border-zinc-800 hover:border-zinc-700 text-zinc-300 hover:text-white'
+                    }`}
+                  >
+                    {isSelected ? '✓ ' : '+'}
+                    {member}
+                  </button>
+                );
+              })}
+
+              <div className="flex items-center gap-1">
+                <input
+                  type="text"
+                  placeholder="Другой ник..."
+                  value={customAssigneeInput}
+                  onChange={(e) => setCustomAssigneeInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddCustomAssignee();
+                    }
+                  }}
+                  className="w-28 bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-1 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-teal-500"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddCustomAssignee}
+                  className="px-2.5 py-1 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 rounded-xl text-xs font-semibold"
+                >
+                  +
+                </button>
+              </div>
             </div>
           </div>
 

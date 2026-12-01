@@ -55,17 +55,17 @@ export const Header: React.FC = () => {
   };
 
   return (
-    <header className="sticky top-0 z-30 bg-zinc-950 border-b border-zinc-800">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16 gap-4">
+    <header className="sticky top-0 z-30 bg-zinc-950/95 backdrop-blur-md border-b border-zinc-800">
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
+        <div className="flex items-center justify-between h-14 sm:h-16 gap-2 sm:gap-4">
           
           {/* Logo */}
-          <div className="flex items-center gap-6">
-            <div className="flex items-center gap-2.5 select-none">
-              <div className="w-9 h-9 rounded-xl bg-teal-500/10 border border-teal-500/20 flex items-center justify-center text-teal-400">
-                <Layers className="w-5 h-5" />
+          <div className="flex items-center gap-6 min-w-0">
+            <div className="flex items-center gap-2 sm:gap-2.5 select-none shrink-0">
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-teal-500/10 border border-teal-500/20 flex items-center justify-center text-teal-400">
+                <Layers className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
-              <span className="font-manrope text-lg font-bold tracking-tight text-white">
+              <span className="font-manrope text-base sm:text-lg font-bold tracking-tight text-white">
                 Onyx<span className="text-teal-400">Tracker</span>
               </span>
             </div>
@@ -91,10 +91,10 @@ export const Header: React.FC = () => {
           </div>
 
           {/* Right Action Controls */}
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             
-            {/* View Switcher: Board vs List vs Analytics */}
-            <div className="flex items-center p-1 rounded-xl bg-zinc-900 border border-zinc-800">
+            {/* View Switcher: Desktop (sm+) */}
+            <div className="hidden sm:flex items-center p-1 rounded-xl bg-zinc-900 border border-zinc-800">
               <button
                 onClick={() => setViewMode('board')}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
@@ -104,7 +104,7 @@ export const Header: React.FC = () => {
                 }`}
               >
                 <LayoutGrid className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Доска</span>
+                <span>Доска</span>
               </button>
               <button
                 onClick={() => setViewMode('list')}
@@ -115,7 +115,7 @@ export const Header: React.FC = () => {
                 }`}
               >
                 <ListIcon className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Список</span>
+                <span>Список</span>
               </button>
               <button
                 onClick={() => setViewMode('analytics')}
@@ -127,7 +127,7 @@ export const Header: React.FC = () => {
                 title="Аналитика и архив завершённых задач"
               >
                 <BarChart3 className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Аналитика</span>
+                <span>Аналитика</span>
               </button>
             </div>
 
@@ -167,10 +167,10 @@ export const Header: React.FC = () => {
 
             {/* User Profile */}
             {currentUser && (
-              <div className="flex items-center gap-1 bg-zinc-900 border border-zinc-800 rounded-xl p-1">
+              <div className="flex items-center gap-0.5 sm:gap-1 bg-zinc-900 border border-zinc-800 rounded-xl p-1">
                 <button
                   onClick={() => setIsAuthModalOpen(true)}
-                  className="flex items-center gap-2 px-2.5 py-1 rounded-lg hover:bg-zinc-800 transition-colors text-left"
+                  className="flex items-center gap-2 px-1.5 sm:px-2.5 py-1 rounded-lg hover:bg-zinc-800 transition-colors text-left"
                   title="Сменить профиль или роль"
                 >
                   <div
@@ -201,10 +201,11 @@ export const Header: React.FC = () => {
             {/* Create Task Button */}
             <button
               onClick={() => setIsCreateModalOpen(true)}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-500 hover:bg-teal-600 active:scale-95 text-white font-medium text-xs shadow-md shadow-teal-500/20 transition-all cursor-pointer"
+              className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-4 py-2 rounded-xl bg-teal-500 hover:bg-teal-600 active:scale-95 text-white font-medium text-xs shadow-md shadow-teal-500/20 transition-all cursor-pointer"
+              title="Создать задачу"
             >
               <Plus className="w-4 h-4 stroke-[2.5]" />
-              <span className="font-semibold">Задача</span>
+              <span className="font-semibold hidden xs:inline sm:inline">Задача</span>
               <kbd className="hidden md:inline-block ml-1 px-1.5 py-0.5 rounded bg-teal-600/60 text-[9px] font-mono text-teal-100">
                 C
               </kbd>
@@ -212,6 +213,45 @@ export const Header: React.FC = () => {
 
           </div>
 
+        </div>
+
+        {/* Mobile View Switcher Bar (< sm) */}
+        <div className="sm:hidden pb-2.5">
+          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-zinc-900 border border-zinc-800">
+            <button
+              onClick={() => setViewMode('board')}
+              className={`flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                viewMode === 'board'
+                  ? 'bg-zinc-800 text-white shadow-sm'
+                  : 'text-zinc-400'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span>Доска</span>
+            </button>
+            <button
+              onClick={() => setViewMode('list')}
+              className={`flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                viewMode === 'list'
+                  ? 'bg-zinc-800 text-white shadow-sm'
+                  : 'text-zinc-400'
+              }`}
+            >
+              <ListIcon className="w-3.5 h-3.5" />
+              <span>Список</span>
+            </button>
+            <button
+              onClick={() => setViewMode('analytics')}
+              className={`flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                viewMode === 'analytics'
+                  ? 'bg-zinc-800 text-white shadow-sm'
+                  : 'text-zinc-400'
+              }`}
+            >
+              <BarChart3 className="w-3.5 h-3.5" />
+              <span>Аналитика</span>
+            </button>
+          </div>
         </div>
       </div>
     </header>

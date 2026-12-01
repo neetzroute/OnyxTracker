@@ -5,6 +5,7 @@ import { StorageAdapter } from '../services/storage/types';
 import { storageManager } from '../services/storage/storageManager';
 import { useAuth } from './AuthContext';
 import { formatTimeOnly } from '../utils/date';
+import { hasAssignee, addAssigneeName, parseAssignees } from '../utils/assignees';
 
 interface TaskContextType {
   tasks: Task[];
@@ -296,15 +297,15 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // Assignee
       if (filter.assignee !== 'all') {
         if (filter.assignee === 'unassigned') {
-          if (task.assignee_name) return false;
-        } else if (task.assignee_name !== filter.assignee) {
+          if (parseAssignees(task.assignee_name).length > 0) return false;
+        } else if (!hasAssignee(task.assignee_name, filter.assignee)) {
           return false;
         }
       }
 
       // Only mine
       if (filter.onlyMine && currentUser) {
-        if (task.assignee_name !== currentUser.nickname) {
+        if (!hasAssignee(task.assignee_name, currentUser.nickname)) {
           return false;
         }
       }
@@ -379,7 +380,7 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       await adapter.updateTask(taskId, {
         status: 'in_progress',
-        assignee_name: currentUser.nickname,
+        assignee_name: addAssigneeName(task.assignee_name, currentUser.nickname),
         assignee_role: currentUser.role,
       });
 

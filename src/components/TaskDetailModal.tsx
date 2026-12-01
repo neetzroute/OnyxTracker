@@ -19,6 +19,7 @@ import {
   Loader2,
   Share2,
   AtSign,
+  UserPlus,
 } from 'lucide-react';
 import { TaskPriority, TaskStatus } from '../types';
 import { useAuth } from '../context/AuthContext';
@@ -31,6 +32,11 @@ import {
   fromDateInputValue,
   getDeadlineInfo,
 } from '../utils/date';
+import {
+  parseAssignees,
+  addAssigneeName,
+  removeAssigneeName,
+} from '../utils/assignees';
 import { uploadTaskImage, extractImageFromPaste } from '../services/imageUpload';
 
 export const TaskDetailModal: React.FC = () => {
@@ -57,21 +63,31 @@ export const TaskDetailModal: React.FC = () => {
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [editedTitle, setEditedTitle] = useState('');
   const [newTagInput, setNewTagInput] = useState('');
+  const [newAssigneeInput, setNewAssigneeInput] = useState('');
   const [uploadingDescImg, setUploadingDescImg] = useState(false);
   const [uploadingChatImg, setUploadingChatImg] = useState(false);
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
+  const [mobileTab, setMobileTab] = useState<'details' | 'chat'>('details');
   const chatBottomRef = useRef<HTMLDivElement>(null);
   const commentTextareaRef = useRef<HTMLTextAreaElement>(null);
 
-  // Build deduplicated list of mentionable team members
+  useEffect(() => {
+    if (selectedTask?.id) {
+      setMobileTab('details');
+    }
+  }, [selectedTask?.id]);
+
+  // Build deduplicated list of mentionable & assignable team members
   const teamUsernames = useMemo(() => {
     const map = new Map<string, string>();
     registeredUsers.forEach((u) => {
       if (u.username) map.set(u.username.toLowerCase(), u.username);
     });
     tasks.forEach((t) => {
-      if (t.assignee_name) map.set(t.assignee_name.toLowerCase(), t.assignee_name);
+      parseAssignees(t.assignee_name).forEach((name) =>
+        map.set(name.toLowerCase(), name)
+      );
       if (t.creator_name) map.set(t.creator_name.toLowerCase(), t.creator_name);
     });
     return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
@@ -278,15 +294,15 @@ export const TaskDetailModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 md:p-6 bg-black/80 backdrop-blur-md animate-fade-in">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 md:p-6 bg-black/80 backdrop-blur-md animate-fade-in">
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-5xl h-[92vh] bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-scale-in"
+        className="w-full max-w-5xl h-[100dvh] sm:h-[92vh] bg-zinc-950 border-0 sm:border border-zinc-800 rounded-none sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-scale-in"
       >
         {/* Top Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-800 bg-zinc-950 shrink-0">
-          <div className="flex items-center gap-3">
-            <span className="font-mono text-sm font-bold text-teal-400 bg-teal-500/10 border border-teal-500/20 px-2.5 py-1 rounded-lg">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 sm:px-6 py-3 sm:py-4 border-b border-zinc-800 bg-zinc-950 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-3 flex-wrap">
+            <span className="font-mono text-xs sm:text-sm font-bold text-teal-400 bg-teal-500/10 border border-teal-500/20 px-2 sm:px-2.5 py-1 rounded-lg">
               {selectedTask.id}
             </span>
 
@@ -294,11 +310,11 @@ export const TaskDetailModal: React.FC = () => {
             <select
               value={selectedTask.status}
               onChange={(e) => changeTaskStatus(selectedTask.id, e.target.value as TaskStatus)}
-              className="bg-zinc-900 border border-zinc-750 rounded-lg text-xs font-semibold text-zinc-200 px-3 py-1.5 focus:outline-none focus:border-teal-500 cursor-pointer"
+              className="bg-zinc-900 border border-zinc-750 rounded-lg text-xs font-semibold text-zinc-200 px-2 sm:px-3 py-1.5 focus:outline-none focus:border-teal-500 cursor-pointer"
             >
-              <option value="todo">К выполнению (Todo)</option>
-              <option value="in_progress">В работе (In Progress)</option>
-              <option value="review">На проверке (Review)</option>
+              <option value="todo">К выполнению</option>
+              <option value="in_progress">В работе</option>
+              <option value="review">На проверке</option>
               <option value="done">Принято / Архив</option>
             </select>
 
@@ -306,7 +322,7 @@ export const TaskDetailModal: React.FC = () => {
             <select
               value={selectedTask.priority}
               onChange={(e) => updateTask(selectedTask.id, { priority: e.target.value as TaskPriority })}
-              className="bg-zinc-900 border border-zinc-750 rounded-lg text-xs font-semibold text-zinc-200 px-3 py-1.5 focus:outline-none focus:border-teal-500 cursor-pointer"
+              className="bg-zinc-900 border border-zinc-750 rounded-lg text-xs font-semibold text-zinc-200 px-2 sm:px-3 py-1.5 focus:outline-none focus:border-teal-500 cursor-pointer"
             >
               <option value="urgent">Срочно</option>
               <option value="high">Высокий</option>
@@ -315,7 +331,7 @@ export const TaskDetailModal: React.FC = () => {
             </select>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <button
               onClick={handleCopyDeepLink}
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-white hover:border-zinc-700 text-xs transition-colors"
@@ -350,11 +366,42 @@ export const TaskDetailModal: React.FC = () => {
           </div>
         </div>
 
+        {/* Mobile Tab Switcher: Details vs Chat (< lg) */}
+        <div className="lg:hidden grid grid-cols-2 border-b border-zinc-800 bg-zinc-950 shrink-0 text-xs font-semibold">
+          <button
+            type="button"
+            onClick={() => setMobileTab('details')}
+            className={`py-2.5 text-center border-b-2 transition-colors ${
+              mobileTab === 'details'
+                ? 'border-teal-400 text-white'
+                : 'border-transparent text-zinc-400'
+            }`}
+          >
+            Детали задачи
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileTab('chat')}
+            className={`py-2.5 text-center border-b-2 transition-colors flex items-center justify-center gap-1.5 ${
+              mobileTab === 'chat'
+                ? 'border-teal-400 text-white'
+                : 'border-transparent text-zinc-400'
+            }`}
+          >
+            <MessageSquare className="w-3.5 h-3.5 text-teal-400" />
+            <span>Чат ({selectedTask.activity.length})</span>
+          </button>
+        </div>
+
         {/* Modal Body: Left Side (Task details & properties) + Right Side (Spacious Chat) */}
-        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-zinc-800 overflow-hidden">
+        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 lg:divide-x divide-zinc-800 overflow-hidden">
           
           {/* Left Column (Task details): 6 cols */}
-          <div className="lg:col-span-6 min-h-0 h-full p-6 flex flex-col space-y-5 overflow-y-auto">
+          <div
+            className={`${
+              mobileTab === 'details' ? 'flex' : 'hidden lg:flex'
+            } lg:col-span-6 min-h-0 h-full p-4 sm:p-6 flex-col space-y-4 sm:space-y-5 overflow-y-auto`}
+          >
             
             {/* Title Section */}
             <div>
@@ -537,26 +584,110 @@ export const TaskDetailModal: React.FC = () => {
               )}
             </div>
 
-            {/* Metadata (Assignee, Creator, Tags, Dates) */}
+            {/* Metadata (Assignees, Creator, Deadline, Tags, Dates) */}
             <div className="p-4 rounded-xl bg-zinc-900/50 border border-zinc-800 space-y-3 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-zinc-400">Исполнитель:</span>
-                <div className="flex items-center gap-2">
-                  <div className="w-5 h-5 rounded-full bg-zinc-800 border border-zinc-700 flex items-center justify-center text-[10px] font-bold text-zinc-300">
-                    {selectedTask.assignee_name ? selectedTask.assignee_name.charAt(0).toUpperCase() : '?'}
-                  </div>
-                  <input
-                    type="text"
-                    placeholder="Имя разработчика"
-                    defaultValue={selectedTask.assignee_name || ''}
-                    onBlur={(e) => updateTask(selectedTask.id, { assignee_name: e.target.value.trim() || null })}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        updateTask(selectedTask.id, { assignee_name: (e.target as HTMLInputElement).value.trim() || null });
-                      }
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-zinc-400">Исполнители:</span>
+                  <span className="text-[11px] text-zinc-500 font-mono">
+                    {parseAssignees(selectedTask.assignee_name).length} чел.
+                  </span>
+                </div>
+
+                {/* Assigned chips */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {parseAssignees(selectedTask.assignee_name).length > 0 ? (
+                    parseAssignees(selectedTask.assignee_name).map((name) => (
+                      <span
+                        key={name}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-800 border border-zinc-700/80 text-zinc-200 text-xs font-medium"
+                      >
+                        <span className="w-4 h-4 rounded-full bg-teal-500/20 border border-teal-500/30 flex items-center justify-center text-[10px] font-bold text-teal-300">
+                          {name.charAt(0).toUpperCase()}
+                        </span>
+                        <span>{name}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateTask(selectedTask.id, {
+                              assignee_name: removeAssigneeName(selectedTask.assignee_name, name),
+                            })
+                          }
+                          className="text-zinc-500 hover:text-rose-400 transition-colors"
+                          title={`Убрать ${name}`}
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    ))
+                  ) : (
+                    <span className="text-zinc-500 italic text-xs">Не назначены</span>
+                  )}
+                </div>
+
+                {/* Add assignee controls: quick select from team + custom input */}
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      const chosen = e.target.value;
+                      if (!chosen) return;
+                      updateTask(selectedTask.id, {
+                        assignee_name: addAssigneeName(selectedTask.assignee_name, chosen),
+                      });
                     }}
-                    className="bg-zinc-950 border border-zinc-750 rounded-lg px-2.5 py-1 text-xs text-zinc-200 w-36 focus:outline-none focus:border-teal-500"
-                  />
+                    className="bg-zinc-950 border border-zinc-750 rounded-lg px-2.5 py-1 text-xs text-zinc-300 focus:outline-none focus:border-teal-500 cursor-pointer"
+                  >
+                    <option value="">+ Выбрать из команды</option>
+                    {teamUsernames
+                      .filter(
+                        (u) =>
+                          !parseAssignees(selectedTask.assignee_name).some(
+                            (a) => a.toLowerCase() === u.toLowerCase()
+                          )
+                      )
+                      .map((u) => (
+                        <option key={u} value={u}>
+                          {u}
+                        </option>
+                      ))}
+                  </select>
+
+                  <div className="inline-flex items-center gap-1">
+                    <input
+                      type="text"
+                      placeholder="Другой ник..."
+                      value={newAssigneeInput}
+                      onChange={(e) => setNewAssigneeInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          const clean = newAssigneeInput.trim().replace(/,/g, '');
+                          if (!clean) return;
+                          updateTask(selectedTask.id, {
+                            assignee_name: addAssigneeName(selectedTask.assignee_name, clean),
+                          });
+                          setNewAssigneeInput('');
+                        }
+                      }}
+                      className="w-28 bg-zinc-950 border border-zinc-750 rounded-lg px-2.5 py-1 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-teal-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const clean = newAssigneeInput.trim().replace(/,/g, '');
+                        if (!clean) return;
+                        updateTask(selectedTask.id, {
+                          assignee_name: addAssigneeName(selectedTask.assignee_name, clean),
+                        });
+                        setNewAssigneeInput('');
+                      }}
+                      className="p-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-teal-400 transition-colors"
+                      title="Добавить исполнителя"
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -698,10 +829,14 @@ export const TaskDetailModal: React.FC = () => {
           </div>
 
           {/* Right Column: Dedicated Spacious Chat & Activity Stream (6 cols) */}
-          <div className="lg:col-span-6 min-h-0 h-full flex flex-col bg-zinc-950 overflow-hidden">
+          <div
+            className={`${
+              mobileTab === 'chat' ? 'flex' : 'hidden lg:flex'
+            } lg:col-span-6 min-h-0 h-full flex-col bg-zinc-950 overflow-hidden`}
+          >
             
-            {/* Chat Header */}
-            <div className="px-6 py-3.5 border-b border-zinc-800 flex items-center justify-between shrink-0 bg-zinc-950">
+            {/* Chat Header (desktop only since mobile has tab header) */}
+            <div className="hidden lg:flex px-6 py-3.5 border-b border-zinc-800 items-center justify-between shrink-0 bg-zinc-950">
               <div className="flex items-center gap-2">
                 <MessageSquare className="w-4 h-4 text-teal-400" />
                 <h3 className="text-sm font-bold text-white font-manrope">Обсуждение и история</h3>
@@ -712,7 +847,7 @@ export const TaskDetailModal: React.FC = () => {
             </div>
 
             {/* Feed: Spacious message scroll view */}
-            <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-3.5">
+            <div className="flex-1 min-h-0 overflow-y-auto p-3.5 sm:p-6 space-y-3.5">
               {selectedTask.activity.length > 0 ? (
                 selectedTask.activity.map((item) => {
                   if (item.type === 'system') {
