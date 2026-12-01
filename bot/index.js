@@ -377,6 +377,57 @@ bot.command('unbind', async (ctx) => {
   }
 });
 
+// Helper to build a direct deep link to a specific task (?task=TASK-X)
+function getTaskUrl(task) {
+  try {
+    const u = new URL(SITE_URL);
+    const taskId = task?.id || (task?.numeric_id ? `TASK-${task.numeric_id}` : '');
+    if (taskId) {
+      u.searchParams.set('task', taskId);
+    }
+    return u.toString();
+  } catch {
+    const base = SITE_URL.endsWith('/') ? SITE_URL : `${SITE_URL}/`;
+    return task?.numeric_id ? `${base}?task=TASK-${task.numeric_id}` : SITE_URL;
+  }
+}
+
+// Format date as ДД.ММ.ГГГГ
+function formatShortDate(dateInput) {
+  if (!dateInput) return null;
+  const d = new Date(dateInput);
+  if (isNaN(d.getTime())) return null;
+  const day = String(d.getDate()).padStart(2, '0');
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const year = d.getFullYear();
+  return `${day}.${month}.${year}`;
+}
+
+// Replace markdown images (including base64 data URLs) with readable placeholder & truncate
+function formatSnippet(rawText, maxLen = 300) {
+  if (!rawText) return '';
+  const cleaned = rawText
+    .replace(/!\[[^\]]*\]\([^)]+\)/g, '[🖼 Скриншот]')
+    .trim();
+  return cleaned.length > maxLen ? `${cleaned.slice(0, maxLen)}...` : cleaned;
+}
+
+// Parse @username mentions from comment text
+function extractMentions(rawText) {
+  if (!rawText) return [];
+  // Strip markdown images/links so URLs don't trigger false mentions
+  const withoutLinks = rawText.replace(/!?\[[^\]]*\]\([^)]+\)/g, ' ');
+  const regex = /(?:^|[\s(,.:;])@([a-zA-Z0-9_.-]{2,32})/g;
+  const found = new Set();
+  let match;
+  while ((match = regex.exec(withoutLinks)) !== null) {
+    if (match[1]) {
+      found.add(match[1]);
+    }
+  }
+  return Array.from(found);
+}
+
 // Bot Command: /tasks
 bot.command('tasks', async (ctx) => {
   const currentUsername = await getUsernameByChatId(ctx.chat.id);
@@ -404,13 +455,15 @@ bot.command('tasks', async (ctx) => {
     tasks.forEach((t) => {
       const p = PRIORITY_LABELS[t.priority] || t.priority;
       const s = STATUS_LABELS[t.status] || t.status;
-      text += `• *TASK-${t.numeric_id}*: ${t.title}\n`;
-      text += `  └ ${s} | ${p}\n`;
+      const dueStr = t.due_date ? ` | 📅 до ${formatShortDate(t.due_date)}` : '';
+      const taskUrl = getTaskUrl(t);
+      text += `• [*TASK-${t.numeric_id}*](${taskUrl}): ${t.title}\n`;
+      text += `  └ ${s} | ${p}${dueStr}\n`;
     });
 
     text += `\n🔗 [Открыть доску в браузере](${SITE_URL})`;
 
-    await ctx.reply(text, { parse_mode: 'Markdown', disable_web_page_preview: true });
+    await sendTelegramMessage(ctx.chat.id, text);
   } catch (err) {
     await ctx.reply('Ошибка получения задач из базы.');
   }
@@ -429,6 +482,8 @@ async function notifyAssignee(task, reason = 'new') {
   const priorityLabel = PRIORITY_LABELS[task.priority] || task.priority;
   const statusLabel = STATUS_LABELS[task.status] || task.status;
   const tagsStr = task.tags && task.tags.length > 0 ? task.tags.map((t) => `#${t}`).join(' ') : '—';
+  const taskUrl = getTaskUrl(task);
+  const dueStr = task.due_date ? formatShortDate(task.due_date) : null;
 
   let titleText = '🚀 *Новая задача в разработке!*';
   if (reason === 'reassigned') {
@@ -437,27 +492,28 @@ async function notifyAssignee(task, reason = 'new') {
     titleText = '🔄 *Статус задачи обновлен!*';
   }
 
-  const descSnippet = task.description
-    ? `_${task.description.slice(0, 150)}${task.description.length > 150 ? '...' : ''}_\n`
-    : '';
+  const descPreview = formatSnippet(task.description, 150);
+  const descSnippet = descPreview ? `_${descPreview}_\n` : '';
+  const dueLine = dueStr ? `\n📅 *Дедлайн:* ${dueStr}` : '';
+  const dueLinePlain = dueStr ? `\n📅 Дедлайн: ${dueStr}` : '';
 
   const message = `${titleText}\n
 📌 *TASK-${task.numeric_id}: ${task.title}*
 ${descSnippet}⚡ *Приоритет:* ${priorityLabel}
 🎯 *Статус:* ${statusLabel}
 👤 *Поставил:* ${task.creator_name || 'Тимлид'}
-🏷 *Теги:* ${tagsStr}
+🏷 *Теги:* ${tagsStr}${dueLine}
 
-🔗 [Открыть в Onyx Tracker](${SITE_URL})`;
+🔗 [Открыть задачу в Onyx Tracker](${taskUrl})`;
 
   const plainFallback = `${titleText.replace(/[*_]/g, '')}\n
 📌 TASK-${task.numeric_id}: ${task.title}
-${task.description ? task.description.slice(0, 150) + '\n' : ''}⚡ Приоритет: ${priorityLabel}
+${descPreview ? descPreview + '\n' : ''}⚡ Приоритет: ${priorityLabel}
 🎯 Статус: ${statusLabel}
 👤 Поставил: ${task.creator_name || 'Тимлид'}
-🏷 Теги: ${tagsStr}
+🏷 Теги: ${tagsStr}${dueLinePlain}
 
-Сайт: ${SITE_URL}`;
+Задача: ${taskUrl}`;
 
   const success = await sendTelegramMessage(chatId, message, plainFallback);
   if (success) {
@@ -465,60 +521,168 @@ ${task.description ? task.description.slice(0, 150) + '\n' : ''}⚡ Приори
   }
 }
 
-// Notification dispatcher for new comments in a task
-async function notifyComment(task, comment, recipientUsername) {
+// Notification dispatcher for new comments or @mentions in a task
+async function notifyComment(task, comment, recipientUsername, isMention = false) {
   const chatId = await getChatIdForUser(recipientUsername);
   if (!chatId) {
     console.log(`[BOT] Пользователь ${recipientUsername} не привязал Telegram. Пропускаем уведомление о комментарии.`);
     return;
   }
 
-  const commentText = (comment.content || '').trim();
-  const truncated = commentText.length > 300 ? commentText.slice(0, 300) + '...' : commentText;
+  const truncated = formatSnippet(comment.content || '', 300);
   const author = comment.author_name || 'Участник';
+  const taskUrl = getTaskUrl(task);
 
-  const message = `💬 *Новое сообщение в вашей задаче!*\n\n` +
+  const headerMd = isMention
+    ? `📣 *Вас упомянули в задаче!*`
+    : `💬 *Новое сообщение в вашей задаче!*`;
+  const headerPlain = isMention
+    ? `📣 Вас упомянули в задаче!`
+    : `💬 Новое сообщение в вашей задаче!`;
+
+  const message = `${headerMd}\n\n` +
     `📌 *TASK-${task.numeric_id}: ${task.title}*\n` +
     `👤 *${author}:*\n` +
     `_${truncated}_\n\n` +
-    `🔗 [Открыть обсуждение](${SITE_URL})`;
+    `🔗 [Открыть обсуждение](${taskUrl})`;
 
-  const plainFallback = `💬 Новое сообщение в вашей задаче!\n\n` +
+  const plainFallback = `${headerPlain}\n\n` +
     `📌 TASK-${task.numeric_id}: ${task.title}\n` +
     `👤 ${author}:\n` +
     `${truncated}\n\n` +
-    `Сайт: ${SITE_URL}`;
+    `Обсуждение: ${taskUrl}`;
 
   const success = await sendTelegramMessage(chatId, message, plainFallback);
   if (success) {
-    console.log(`[BOT] 💬 Уведомление о комментарии в TASK-${task.numeric_id} отправлено для ${recipientUsername}`);
+    console.log(
+      `[BOT] ${isMention ? '📣 Упоминание' : '💬 Комментарий'} в TASK-${task.numeric_id} отправлено для ${recipientUsername}`
+    );
   }
 }
 
-// Route comment notification to appropriate recipients (assignee and/or creator)
+// Route comment notification to @mentioned users, assignee, and creator (without duplicates)
 async function handleCommentNotification(task, comment) {
   const author = (comment.author_name || '').trim().toLowerCase();
   const assignee = (task.assignee_name || '').trim();
   const creator = (task.creator_name || '').trim();
 
-  const recipients = new Set();
+  const notifiedLower = new Set();
 
-  // Notify assignee if someone else wrote
-  if (assignee && assignee.toLowerCase() !== author) {
-    recipients.add(assignee);
-  }
+  // 1. Notify explicitly @mentioned users first with a mention alert
+  const mentions = extractMentions(comment.content || '');
+  for (const mentioned of mentions) {
+    const lower = mentioned.trim().toLowerCase();
+    if (!lower || lower === author || notifiedLower.has(lower)) continue;
 
-  // Notify creator if someone else wrote and creator != assignee
-  if (creator && creator.toLowerCase() !== author) {
-    const alreadyIn = Array.from(recipients).some((r) => r.toLowerCase() === creator.toLowerCase());
-    if (!alreadyIn) {
-      recipients.add(creator);
+    // Only notify if mentioned username actually exists/bound in DB
+    const chatId = await getChatIdForUser(mentioned);
+    if (chatId) {
+      notifiedLower.add(lower);
+      await notifyComment(task, comment, mentioned, true);
     }
   }
 
-  for (const recipient of recipients) {
-    await notifyComment(task, comment, recipient);
+  // 2. Notify assignee if someone else wrote and not already pinged by mention
+  if (assignee && assignee.toLowerCase() !== author && !notifiedLower.has(assignee.toLowerCase())) {
+    notifiedLower.add(assignee.toLowerCase());
+    await notifyComment(task, comment, assignee, false);
   }
+
+  // 3. Notify creator if someone else wrote and not already notified
+  if (creator && creator.toLowerCase() !== author && !notifiedLower.has(creator.toLowerCase())) {
+    notifiedLower.add(creator.toLowerCase());
+    await notifyComment(task, comment, creator, false);
+  }
+}
+
+// Notification dispatcher for upcoming or overdue deadlines
+async function notifyDeadline(task, recipientUsername, type) {
+  const chatId = await getChatIdForUser(recipientUsername);
+  if (!chatId) return;
+
+  const taskUrl = getTaskUrl(task);
+  const dueStr = formatShortDate(task.due_date) || '—';
+  const statusLabel = STATUS_LABELS[task.status] || task.status;
+
+  const headerMd =
+    type === 'overdue'
+      ? `🚨 *Дедлайн по задаче просрочен!*`
+      : `⏰ *Напоминание о дедлайне!*`;
+  const headerPlain =
+    type === 'overdue'
+      ? `🚨 Дедлайн по задаче просрочен!`
+      : `⏰ Напоминание о дедлайне!`;
+
+  const message =
+    `${headerMd}\n\n` +
+    `📌 *TASK-${task.numeric_id}: ${task.title}*\n` +
+    `📅 *Срок сдачи:* ${dueStr}\n` +
+    `🎯 *Статус:* ${statusLabel}\n\n` +
+    `🔗 [Открыть задачу](${taskUrl})`;
+
+  const plainFallback =
+    `${headerPlain}\n\n` +
+    `📌 TASK-${task.numeric_id}: ${task.title}\n` +
+    `📅 Срок сдачи: ${dueStr}\n` +
+    `🎯 Статус: ${statusLabel}\n\n` +
+    `Задача: ${taskUrl}`;
+
+  const success = await sendTelegramMessage(chatId, message, plainFallback);
+  if (success) {
+    console.log(`[DEADLINE] ⏰ Напоминание (${type}) по TASK-${task.numeric_id} отправлено для ${recipientUsername}`);
+  }
+}
+
+// Periodic job to check upcoming (<=24h) and overdue deadlines
+const sentDeadlineReminders = new Set();
+
+async function checkDeadlinesNow() {
+  try {
+    const { data: activeTasks, error } = await supabase
+      .from('tasks')
+      .select('id, numeric_id, title, status, assignee_name, creator_name, due_date')
+      .neq('status', 'done')
+      .not('due_date', 'is', null);
+
+    if (error || !activeTasks) return;
+
+    const now = Date.now();
+    const todayKey = new Date().toISOString().slice(0, 10);
+
+    for (const task of activeTasks) {
+      if (!task.due_date) continue;
+      const dueMs = new Date(task.due_date).getTime();
+      if (isNaN(dueMs)) continue;
+
+      const recipient = task.assignee_name || task.creator_name;
+      if (!recipient) continue;
+
+      const diffHours = (dueMs - now) / (1000 * 60 * 60);
+      const dueDayKey = task.due_date.slice(0, 10);
+
+      if (diffHours < 0) {
+        const key = `overdue:${task.id}:${todayKey}`;
+        if (!sentDeadlineReminders.has(key)) {
+          sentDeadlineReminders.add(key);
+          await notifyDeadline(task, recipient, 'overdue');
+        }
+      } else if (diffHours <= 24) {
+        const key = `soon:${task.id}:${dueDayKey}`;
+        if (!sentDeadlineReminders.has(key)) {
+          sentDeadlineReminders.add(key);
+          await notifyDeadline(task, recipient, 'soon');
+        }
+      }
+    }
+  } catch {
+    // Silently ignore if due_date column isn't created yet
+  }
+}
+
+function startDeadlineReminderJob() {
+  // Initial check 10s after boot, then every 15 minutes
+  setTimeout(checkDeadlinesNow, 10000);
+  setInterval(checkDeadlinesNow, 15 * 60 * 1000);
 }
 
 function extractActivityId(item) {
@@ -725,9 +889,10 @@ async function main() {
   // 2. Load all bindings from Supabase users table
   await refreshBindingsFromDb();
 
-  // 3. Listen to realtime events
+  // 3. Listen to realtime events & start background jobs
   await setupRealtimeListener();
   startPollingFallback();
+  startDeadlineReminderJob();
 
   bot.catch((err) => {
     console.error('[BOT ERROR]', err);

@@ -12,18 +12,26 @@ import {
   MoreVertical,
   Trash2,
   CheckSquare,
+  Calendar,
+  Share2,
 } from 'lucide-react';
 import { Task, TaskPriority } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { useTasks } from '../context/TaskContext';
-import { formatFullDateTime, formatRelativeTime } from '../utils/date';
+import { formatFullDateTime, formatRelativeTime, getDeadlineInfo } from '../utils/date';
 
 interface TaskCardProps {
   task: Task;
+  onDragStartTask?: (taskId: string) => void;
+  onDragEndTask?: () => void;
 }
 
-export const TaskCard: React.FC<TaskCardProps> = ({ task }) => {
-  const { currentUser, isAdmin } = useAuth();
+export const TaskCard: React.FC<TaskCardProps> = ({
+  task,
+  onDragStartTask,
+  onDragEndTask,
+}) => {
+  const { currentUser } = useAuth();
   const {
     setSelectedTaskId,
     setCompleteModalTaskId,
@@ -31,10 +39,25 @@ export const TaskCard: React.FC<TaskCardProps> = ({ task }) => {
     approveDone,
     reopenTask,
     deleteTask,
+    getUnreadCommentCount,
   } = useTasks();
 
   const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedDeepLink, setCopiedDeepLink] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+
+  const handleCopyDeepLink = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const url = new URL(window.location.href);
+    url.searchParams.set('task', task.id);
+    navigator.clipboard.writeText(url.toString());
+    setCopiedDeepLink(true);
+    setTimeout(() => {
+      setCopiedDeepLink(false);
+      setShowMenu(false);
+    }, 1000);
+  };
 
   const handleCopyRelease = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -105,19 +128,45 @@ export const TaskCard: React.FC<TaskCardProps> = ({ task }) => {
 
   const prio = priorityConfig[task.priority] || priorityConfig.medium;
   const commentCount = task.activity.filter((a) => a.type === 'comment').length;
+  const unreadCount = getUnreadCommentCount(task);
+  const deadlineInfo = getDeadlineInfo(task.due_date, task.status === 'done');
   const checklistMatches = task.description ? task.description.match(/^(\s*)(?:[-*]\s*)?\[([ xX])\]/gm) || [] : [];
   const checklistTotal = checklistMatches.length;
   const checklistDone = task.description ? (task.description.match(/^(\s*)(?:[-*]\s*)?\[[xX]\]/gm) || []).length : 0;
 
+  const handleDragStart = (e: React.DragEvent) => {
+    e.dataTransfer.setData('text/plain', task.id);
+    e.dataTransfer.effectAllowed = 'move';
+    setIsDragging(true);
+    onDragStartTask?.(task.id);
+  };
+
+  const handleDragEnd = () => {
+    setIsDragging(false);
+    onDragEndTask?.();
+  };
+
+  const cardBorderClass =
+    deadlineInfo?.urgency === 'overdue'
+      ? 'border-rose-500/45 hover:border-rose-500/70'
+      : deadlineInfo?.urgency === 'soon'
+      ? 'border-amber-500/40 hover:border-amber-500/70'
+      : 'border-zinc-800 hover:border-zinc-700';
+
   return (
     <div
+      draggable
+      onDragStart={handleDragStart}
+      onDragEnd={handleDragEnd}
       onClick={() => setSelectedTaskId(task.id)}
-      className="group relative bg-zinc-900/80 hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-700 rounded-xl p-4 transition-all duration-150 cursor-pointer shadow-sm flex flex-col justify-between"
+      className={`group relative bg-zinc-900/80 hover:bg-zinc-900 border ${cardBorderClass} rounded-xl p-4 transition-all duration-150 cursor-grab active:cursor-grabbing shadow-sm flex flex-col justify-between ${
+        isDragging ? 'opacity-40 scale-[0.98]' : ''
+      }`}
     >
       <div>
-        {/* Header: ID, Priority, More menu */}
+        {/* Header: ID, Priority, Unread, More menu */}
         <div className="flex items-center justify-between gap-2 mb-2.5">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <span className="font-mono text-xs font-semibold text-zinc-400 group-hover:text-teal-400 transition-colors">
               {task.id}
             </span>
@@ -127,6 +176,15 @@ export const TaskCard: React.FC<TaskCardProps> = ({ task }) => {
               <span className={`w-1.5 h-1.5 rounded-full ${prio.dot}`} />
               {prio.label}
             </span>
+            {unreadCount > 0 && (
+              <span
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-rose-500/20 border border-rose-500/40 text-rose-300 text-[10px] font-bold animate-pulse"
+                title={`Непрочитанных сообщений: ${unreadCount}`}
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
+                +{unreadCount}
+              </span>
+            )}
           </div>
 
           {currentUser && (
@@ -144,8 +202,19 @@ export const TaskCard: React.FC<TaskCardProps> = ({ task }) => {
               {showMenu && (
                 <div
                   onClick={(e) => e.stopPropagation()}
-                  className="absolute right-0 top-6 z-20 w-32 bg-zinc-950 border border-zinc-800 rounded-xl shadow-xl py-1"
+                  className="absolute right-0 top-6 z-20 w-40 bg-zinc-950 border border-zinc-800 rounded-xl shadow-xl py-1"
                 >
+                  <button
+                    onClick={handleCopyDeepLink}
+                    className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 transition-colors"
+                  >
+                    {copiedDeepLink ? (
+                      <Check className="w-3 h-3 text-emerald-400" />
+                    ) : (
+                      <Share2 className="w-3 h-3 text-teal-400" />
+                    )}
+                    <span>{copiedDeepLink ? 'Скопировано' : 'Ссылка на задачу'}</span>
+                  </button>
                   <button
                     onClick={handleDelete}
                     className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-rose-400 hover:bg-rose-950/40 transition-colors"
@@ -163,6 +232,25 @@ export const TaskCard: React.FC<TaskCardProps> = ({ task }) => {
         <h3 className="text-sm font-semibold text-zinc-100 group-hover:text-white leading-snug line-clamp-2 mb-2 font-manrope">
           {task.title}
         </h3>
+
+        {/* Deadline Badge */}
+        {deadlineInfo && (
+          <div className="mb-2.5">
+            <span
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium border ${
+                deadlineInfo.urgency === 'overdue'
+                  ? 'bg-rose-500/15 text-rose-300 border-rose-500/35'
+                  : deadlineInfo.urgency === 'soon'
+                  ? 'bg-amber-500/15 text-amber-300 border-amber-500/35'
+                  : 'bg-zinc-800/80 text-zinc-400 border-zinc-700/60'
+              }`}
+              title={`Срок сдачи: ${deadlineInfo.shortDate}`}
+            >
+              <Calendar className="w-3 h-3 shrink-0" />
+              <span>{deadlineInfo.label}</span>
+            </span>
+          </div>
+        )}
 
         {/* Tags */}
         {task.tags.length > 0 && (

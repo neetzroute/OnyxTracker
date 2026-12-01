@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Copy, ExternalLink } from 'lucide-react';
+import { Check, Copy, ExternalLink, X, ZoomIn } from 'lucide-react';
 
 interface MarkdownRendererProps {
   content: string;
@@ -12,6 +12,8 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
   className = '',
   onContentChange,
 }) => {
+  const [zoomedImg, setZoomedImg] = useState<string | null>(null);
+
   if (!content) return null;
 
   const lines = content.split('\n');
@@ -156,6 +158,34 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
       continue;
     }
 
+    // Standalone image line: ![alt](url)
+    const standaloneImgMatch = line.trim().match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
+    if (standaloneImgMatch) {
+      const alt = standaloneImgMatch[1] || 'Скриншот';
+      const src = standaloneImgMatch[2];
+      elements.push(
+        <div key={`img-${i}`} className="my-2">
+          <button
+            type="button"
+            onClick={() => setZoomedImg(src)}
+            className="group relative inline-block max-w-full rounded-xl overflow-hidden border border-zinc-800 hover:border-teal-500/50 transition-all bg-zinc-950"
+            title="Нажмите, чтобы увеличить"
+          >
+            <img
+              src={src}
+              alt={alt}
+              loading="lazy"
+              className="max-h-72 max-w-full object-contain block"
+            />
+            <span className="absolute top-2 right-2 p-1.5 rounded-lg bg-black/70 text-zinc-200 opacity-0 group-hover:opacity-100 transition-opacity">
+              <ZoomIn className="w-3.5 h-3.5" />
+            </span>
+          </button>
+        </div>
+      );
+      continue;
+    }
+
     // Empty line
     if (!line.trim()) {
       elements.push(<div key={`empty-${i}`} className="h-2" />);
@@ -165,7 +195,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
     // Normal paragraph
     elements.push(
       <p key={`p-${i}`} className="text-xs text-zinc-300 leading-relaxed my-1">
-        {renderInline(line)}
+        {renderInline(line, setZoomedImg)}
       </p>
     );
   }
@@ -177,7 +207,32 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
     );
   }
 
-  return <div className={`space-y-0.5 select-text ${className}`}>{elements}</div>;
+  return (
+    <>
+      <div className={`space-y-0.5 select-text ${className}`}>{elements}</div>
+      {zoomedImg && (
+        <div
+          onClick={() => setZoomedImg(null)}
+          className="fixed inset-0 z-[100] bg-black/90 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in cursor-zoom-out"
+        >
+          <button
+            type="button"
+            onClick={() => setZoomedImg(null)}
+            className="absolute top-4 right-4 p-2 rounded-xl bg-zinc-900 border border-zinc-700 text-zinc-200 hover:text-white"
+            title="Закрыть"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <img
+            src={zoomedImg}
+            alt="Просмотр изображения"
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-[92vw] max-h-[90vh] object-contain rounded-xl border border-zinc-800 shadow-2xl cursor-default"
+          />
+        </div>
+      )}
+    </>
+  );
 };
 
 const CodeBlock: React.FC<{ code: string; lang?: string }> = ({ code, lang }) => {
@@ -229,24 +284,33 @@ const CodeBlock: React.FC<{ code: string; lang?: string }> = ({ code, lang }) =>
   );
 };
 
-function renderInline(text: string): React.ReactNode {
-  // Parses links [title](url), bold **text**, inline `code`
+function renderInline(text: string, onZoomImage?: (src: string) => void): React.ReactNode {
+  // Parses images ![alt](url), links [title](url), bold **text**, inline `code`, and @mentions
   const parts: React.ReactNode[] = [];
   let remaining = text;
   let keyIndex = 0;
 
   while (remaining.length > 0) {
+    // 0. Markdown image: ![alt](url)
+    const imgMatch = remaining.match(/!\[([^\]]*)\]\(([^)]+)\)/);
     // 1. Markdown link: [text](url)
     const linkMatch = remaining.match(/\[(.*?)\]\((.*?)\)/);
     // 2. Inline code: `code`
     const codeMatch = remaining.match(/`([^`]+)`/);
     // 3. Bold: **text**
     const boldMatch = remaining.match(/\*\*([^*]+)\*\*/);
+    // 4. Mention: @username (preceded by start or whitespace/punctuation)
+    const mentionMatch = remaining.match(/(^|[\s(,.:;])(@[a-zA-Z0-9_.-]{2,32})/);
 
-    let matchType: 'link' | 'code' | 'bold' | null = null;
+    let matchType: 'img' | 'link' | 'code' | 'bold' | 'mention' | null = null;
     let earliestIndex = remaining.length;
     let matchObj: RegExpMatchArray | null = null;
 
+    if (imgMatch && imgMatch.index !== undefined && imgMatch.index < earliestIndex) {
+      earliestIndex = imgMatch.index;
+      matchType = 'img';
+      matchObj = imgMatch;
+    }
     if (linkMatch && linkMatch.index !== undefined && linkMatch.index < earliestIndex) {
       earliestIndex = linkMatch.index;
       matchType = 'link';
@@ -262,6 +326,14 @@ function renderInline(text: string): React.ReactNode {
       matchType = 'bold';
       matchObj = boldMatch;
     }
+    if (mentionMatch && mentionMatch.index !== undefined) {
+      const mIndex = mentionMatch.index + mentionMatch[1].length;
+      if (mIndex < earliestIndex) {
+        earliestIndex = mIndex;
+        matchType = 'mention';
+        matchObj = mentionMatch;
+      }
+    }
 
     if (!matchType || !matchObj || earliestIndex === remaining.length) {
       parts.push(remaining);
@@ -272,7 +344,20 @@ function renderInline(text: string): React.ReactNode {
       parts.push(remaining.substring(0, earliestIndex));
     }
 
-    if (matchType === 'link') {
+    if (matchType === 'img') {
+      const alt = matchObj[1] || 'Скриншот';
+      const src = matchObj[2];
+      parts.push(
+        <img
+          key={`inline-img-${keyIndex++}`}
+          src={src}
+          alt={alt}
+          onClick={() => onZoomImage?.(src)}
+          className="block my-2 max-h-64 max-w-full rounded-xl border border-zinc-800 hover:border-teal-500/50 cursor-zoom-in object-contain"
+        />
+      );
+      remaining = remaining.substring(earliestIndex + matchObj[0].length);
+    } else if (matchType === 'link') {
       const linkText = matchObj[1];
       const linkUrl = matchObj[2];
       parts.push(
@@ -305,6 +390,17 @@ function renderInline(text: string): React.ReactNode {
         </strong>
       );
       remaining = remaining.substring(earliestIndex + matchObj[0].length);
+    } else if (matchType === 'mention') {
+      const mentionText = matchObj[2];
+      parts.push(
+        <span
+          key={`inline-mention-${keyIndex++}`}
+          className="inline-block px-1.5 py-0.2 rounded bg-teal-500/15 border border-teal-500/30 text-teal-300 font-semibold text-[11px]"
+        >
+          {mentionText}
+        </span>
+      );
+      remaining = remaining.substring(earliestIndex + mentionText.length);
     }
   }
 

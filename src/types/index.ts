@@ -42,6 +42,7 @@ export interface Task {
   created_at: string;
   updated_at: string;
   completed_at: string | null;
+  due_date?: string | null;
   release_url: string | null;
   activity: TaskActivity[];
 }
@@ -52,7 +53,7 @@ export interface ConnectionConfig {
   supabaseAnonKey: string;
 }
 
-export type ViewMode = 'board' | 'list';
+export type ViewMode = 'board' | 'list' | 'analytics';
 
 export interface FilterState {
   search: string;

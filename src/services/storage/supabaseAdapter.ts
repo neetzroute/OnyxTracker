@@ -63,6 +63,7 @@ export class SupabaseAdapter implements StorageAdapter {
       created_at: row.created_at || new Date().toISOString(),
       updated_at: row.updated_at || new Date().toISOString(),
       completed_at: row.completed_at || null,
+      due_date: row.due_date || null,
       release_url: row.release_url || null,
       activity: Array.isArray(row.activity) ? row.activity : [],
     };
@@ -96,7 +97,7 @@ export class SupabaseAdapter implements StorageAdapter {
       },
     ];
 
-    const taskPayload = {
+    const taskPayload: Record<string, any> = {
       id: taskId,
       numeric_id: nextNum,
       title: newTask.title,
@@ -111,15 +112,28 @@ export class SupabaseAdapter implements StorageAdapter {
       created_at: now,
       updated_at: now,
       completed_at: null,
+      due_date: newTask.due_date ?? null,
       release_url: newTask.release_url,
       activity: initialActivity,
     };
 
-    const { data, error } = await this.client
+    let { data, error } = await this.client
       .from('tasks')
       .insert(taskPayload)
       .select()
       .single();
+
+    // Fallback if due_date column hasn't been added to Supabase yet
+    if (error && error.message?.includes('due_date')) {
+      const { due_date: _ignored, ...payloadWithoutDue } = taskPayload;
+      const retry = await this.client
+        .from('tasks')
+        .insert(payloadWithoutDue)
+        .select()
+        .single();
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error) {
       throw new Error(`Failed to create task in Supabase: ${error.message}`);
@@ -130,17 +144,29 @@ export class SupabaseAdapter implements StorageAdapter {
 
   async updateTask(id: string, updates: Partial<Task>): Promise<Task> {
     const now = new Date().toISOString();
-    const payload = {
+    const payload: Record<string, any> = {
       ...updates,
       updated_at: now,
     };
 
-    const { data, error } = await this.client
+    let { data, error } = await this.client
       .from('tasks')
       .update(payload)
       .eq('id', id)
       .select()
       .single();
+
+    if (error && error.message?.includes('due_date')) {
+      const { due_date: _ignored, ...payloadWithoutDue } = payload;
+      const retry = await this.client
+        .from('tasks')
+        .update(payloadWithoutDue)
+        .eq('id', id)
+        .select()
+        .single();
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error) {
       throw new Error(`Failed to update task in Supabase: ${error.message}`);

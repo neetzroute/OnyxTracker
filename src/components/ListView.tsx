@@ -8,13 +8,14 @@ import {
   Eye,
   Circle,
   CheckSquare,
+  Calendar,
 } from 'lucide-react';
-import { Task, TaskPriority, TaskStatus } from '../types';
+import { TaskPriority, TaskStatus } from '../types';
 import { useTasks } from '../context/TaskContext';
-import { formatFullDateTime, formatRelativeTime } from '../utils/date';
+import { formatFullDateTime, formatRelativeTime, getDeadlineInfo } from '../utils/date';
 
 export const ListView: React.FC = () => {
-  const { filteredTasks, setSelectedTaskId } = useTasks();
+  const { filteredTasks, setSelectedTaskId, getUnreadCommentCount } = useTasks();
 
   const statusIcons: Record<TaskStatus, { icon: React.ReactNode; label: string; text: string }> = {
     todo: {
@@ -58,7 +59,8 @@ export const ListView: React.FC = () => {
                 <th className="py-3.5 px-3">Задача</th>
                 <th className="py-3.5 px-3 w-36">Статус</th>
                 <th className="py-3.5 px-3 w-36">Исполнитель</th>
-                <th className="py-3.5 px-3 w-36">Релиз / PR</th>
+                <th className="py-3.5 px-3 w-32">Дедлайн</th>
+                <th className="py-3.5 px-3 w-32">Релиз / PR</th>
                 <th className="py-3.5 px-4 w-32 text-right">Обновлено</th>
               </tr>
             </thead>
@@ -68,6 +70,8 @@ export const ListView: React.FC = () => {
                   const prio = priorityBadges[task.priority] || priorityBadges.medium;
                   const st = statusIcons[task.status] || statusIcons.todo;
                   const commentCount = task.activity.filter((a) => a.type === 'comment').length;
+                  const unreadCount = getUnreadCommentCount(task);
+                  const deadlineInfo = getDeadlineInfo(task.due_date, task.status === 'done');
                   const checklistMatches = task.description ? task.description.match(/^(\s*)(?:[-*]\s*)?\[([ xX])\]/gm) || [] : [];
                   const checklistTotal = checklistMatches.length;
                   const checklistDone = task.description ? (task.description.match(/^(\s*)(?:[-*]\s*)?\[[xX]\]/gm) || []).length : 0;
@@ -117,6 +121,14 @@ export const ListView: React.FC = () => {
                               <span>{commentCount}</span>
                             </span>
                           )}
+                          {unreadCount > 0 && (
+                            <span
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-rose-500/20 border border-rose-500/40 text-rose-300 text-[10px] font-bold shrink-0"
+                              title={`Непрочитанных сообщений: ${unreadCount}`}
+                            >
+                              +{unreadCount}
+                            </span>
+                          )}
                         </div>
                         {task.tags.length > 0 && (
                           <div className="flex flex-wrap gap-1 mt-1">
@@ -148,6 +160,27 @@ export const ListView: React.FC = () => {
                           </div>
                           <span className="truncate">{task.assignee_name || 'Не назначен'}</span>
                         </div>
+                      </td>
+
+                      {/* Deadline */}
+                      <td className="py-3.5 px-3">
+                        {deadlineInfo ? (
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium border whitespace-nowrap ${
+                              deadlineInfo.urgency === 'overdue'
+                                ? 'bg-rose-500/15 text-rose-300 border-rose-500/35'
+                                : deadlineInfo.urgency === 'soon'
+                                ? 'bg-amber-500/15 text-amber-300 border-amber-500/35'
+                                : 'bg-zinc-800/80 text-zinc-400 border-zinc-700/60'
+                            }`}
+                            title={`Срок сдачи: ${deadlineInfo.shortDate}`}
+                          >
+                            <Calendar className="w-3 h-3 shrink-0" />
+                            <span>{deadlineInfo.label}</span>
+                          </span>
+                        ) : (
+                          <span className="text-zinc-600 font-mono">—</span>
+                        )}
                       </td>
 
                       {/* Release URL */}
@@ -182,7 +215,7 @@ export const ListView: React.FC = () => {
                 })
               ) : (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-zinc-500">
+                  <td colSpan={8} className="py-12 text-center text-zinc-500">
                     Нет задач по заданным критериям
                   </td>
                 </tr>

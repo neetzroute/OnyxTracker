@@ -8,6 +8,7 @@ import {
   LogOut,
   LayoutGrid,
   List as ListIcon,
+  BarChart3,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTasks } from '../context/TaskContext';
@@ -92,7 +93,7 @@ export const Header: React.FC = () => {
           {/* Right Action Controls */}
           <div className="flex items-center gap-2.5">
             
-            {/* View Switcher: Board vs List */}
+            {/* View Switcher: Board vs List vs Analytics */}
             <div className="flex items-center p-1 rounded-xl bg-zinc-900 border border-zinc-800">
               <button
                 onClick={() => setViewMode('board')}
@@ -115,6 +116,18 @@ export const Header: React.FC = () => {
               >
                 <ListIcon className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Список</span>
+              </button>
+              <button
+                onClick={() => setViewMode('analytics')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                  viewMode === 'analytics'
+                    ? 'bg-zinc-800 text-white shadow-sm'
+                    : 'text-zinc-400 hover:text-white'
+                }`}
+                title="Аналитика и архив завершённых задач"
+              >
+                <BarChart3 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Аналитика</span>
               </button>
             </div>
 

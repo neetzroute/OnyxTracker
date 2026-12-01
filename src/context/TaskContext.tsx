@@ -34,6 +34,7 @@ interface TaskContextType {
     priority: TaskPriority;
     tags: string[];
     assignee_name?: string | null;
+    due_date?: string | null;
   }) => Promise<void>;
   updateTask: (id: string, updates: Partial<Task>) => Promise<void>;
   deleteTask: (id: string) => Promise<void>;
@@ -43,6 +44,10 @@ interface TaskContextType {
   reopenTask: (taskId: string) => Promise<void>;
   addComment: (taskId: string, content: string) => Promise<void>;
   changeTaskStatus: (taskId: string, newStatus: TaskStatus) => Promise<void>;
+
+  // Unread comment tracking
+  getUnreadCommentCount: (task: Task) => number;
+  markTaskAsRead: (taskId: string) => void;
   
   // Management
   resetDefaults: () => Promise<void>;
@@ -61,11 +66,161 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [error, setError] = useState<string | null>(null);
 
   const [viewMode, setViewMode] = useState<ViewMode>('board');
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [selectedTaskId, setSelectedTaskIdState] = useState<string | null>(null);
   const [completeModalTaskId, setCompleteModalTaskId] = useState<string | null>(null);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+
+  // Per-user unread comments state stored in localStorage
+  const readStorageKey = currentUser
+    ? `onyx_task_reads_v1_${currentUser.nickname.trim().toLowerCase()}`
+    : null;
+
+  const [readState, setReadState] = useState<{
+    initializedAt: string;
+    readMap: Record<string, string>;
+  }>(() => ({
+    initializedAt: new Date().toISOString(),
+    readMap: {},
+  }));
+
+  useEffect(() => {
+    if (!readStorageKey) return;
+    try {
+      const saved = localStorage.getItem(readStorageKey);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed.initializedAt === 'string' && parsed.readMap) {
+          setReadState(parsed);
+          return;
+        }
+      }
+    } catch {}
+    const fresh = {
+      initializedAt: new Date().toISOString(),
+      readMap: {},
+    };
+    setReadState(fresh);
+    try {
+      localStorage.setItem(readStorageKey, JSON.stringify(fresh));
+    } catch {}
+  }, [readStorageKey]);
+
+  const markTaskAsRead = useCallback(
+    (taskId: string) => {
+      if (!readStorageKey) return;
+      const now = new Date().toISOString();
+      setReadState((prev) => {
+        const next = {
+          ...prev,
+          readMap: {
+            ...prev.readMap,
+            [taskId]: now,
+          },
+        };
+        try {
+          localStorage.setItem(readStorageKey, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    },
+    [readStorageKey]
+  );
+
+  const getUnreadCommentCount = useCallback(
+    (task: Task): number => {
+      if (!currentUser || !task.activity || task.activity.length === 0) return 0;
+      if (selectedTaskId === task.id) return 0;
+
+      const lastReadIso = readState.readMap[task.id] || readState.initializedAt;
+      const lastReadTs = new Date(lastReadIso).getTime();
+      const myName = currentUser.nickname.trim().toLowerCase();
+
+      return task.activity.filter((item) => {
+        if (item.type !== 'comment') return false;
+        if ((item.author_name || '').trim().toLowerCase() === myName) return false;
+        const createdTs = new Date(item.created_at).getTime();
+        return !isNaN(createdTs) && createdTs > lastReadTs;
+      }).length;
+    },
+    [currentUser, readState, selectedTaskId]
+  );
+
+  // Sync ?task=TASK-X query param with selectedTaskId
+  const setSelectedTaskId = useCallback(
+    (id: string | null) => {
+      setSelectedTaskIdState(id);
+      if (id) {
+        markTaskAsRead(id);
+      }
+      try {
+        const url = new URL(window.location.href);
+        if (id) {
+          url.searchParams.set('task', id);
+        } else {
+          url.searchParams.delete('task');
+        }
+        window.history.replaceState({}, '', url.toString());
+      } catch {}
+    },
+    [markTaskAsRead]
+  );
+
+  // Open task from URL deep link (?task=TASK-8 or ?task=8) once tasks are loaded
+  const deepLinkAppliedRef = React.useRef(false);
+  useEffect(() => {
+    if (loading || tasks.length === 0) return;
+
+    const openFromUrl = () => {
+      const params = new URLSearchParams(window.location.search);
+      const taskParam = params.get('task')?.trim();
+      if (!taskParam) return;
+
+      const normalized = taskParam.toLowerCase();
+      const matched = tasks.find(
+        (t) =>
+          t.id.toLowerCase() === normalized ||
+          `task-${t.numeric_id}` === normalized ||
+          String(t.numeric_id) === normalized
+      );
+      if (matched) {
+        setSelectedTaskIdState(matched.id);
+        markTaskAsRead(matched.id);
+      }
+    };
+
+    if (!deepLinkAppliedRef.current) {
+      deepLinkAppliedRef.current = true;
+      openFromUrl();
+    }
+
+    const handlePopState = () => {
+      const params = new URLSearchParams(window.location.search);
+      const taskParam = params.get('task')?.trim();
+      if (!taskParam) {
+        setSelectedTaskIdState(null);
+      } else {
+        openFromUrl();
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [loading, tasks, markTaskAsRead]);
+
+  // Keep currently open task marked as read when new comments arrive live
+  const selectedTaskActivityLen = useMemo(() => {
+    if (!selectedTaskId) return 0;
+    const t = tasks.find((item) => item.id === selectedTaskId);
+    return t?.activity?.length || 0;
+  }, [tasks, selectedTaskId]);
+
+  useEffect(() => {
+    if (selectedTaskId && selectedTaskActivityLen > 0) {
+      markTaskAsRead(selectedTaskId);
+    }
+  }, [selectedTaskId, selectedTaskActivityLen, markTaskAsRead]);
 
   const [filter, setFilter] = useState<FilterState>({
     search: '',
@@ -165,6 +320,7 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
       priority: TaskPriority;
       tags: string[];
       assignee_name?: string | null;
+      due_date?: string | null;
     }) => {
       if (!currentUser) throw new Error('Not authenticated');
 
@@ -181,6 +337,7 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
         creator_role: authorRole,
         assignee_name: data.assignee_name || null,
         assignee_role: data.assignee_name ? 'developer' : null,
+        due_date: data.due_date || null,
         release_url: null,
       });
 
@@ -352,10 +509,16 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return;
       }
 
-      await adapter.updateTask(taskId, {
+      const updateFields: Partial<Task> = {
         status: newStatus,
         completed_at: null,
-      });
+      };
+      if (newStatus === 'in_progress' && !task.assignee_name) {
+        updateFields.assignee_name = currentUser.nickname;
+        updateFields.assignee_role = currentUser.role;
+      }
+
+      await adapter.updateTask(taskId, updateFields);
 
       const statusLabels: Record<TaskStatus, string> = {
         todo: 'К выполнению',
@@ -465,6 +628,8 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
         reopenTask,
         addComment,
         changeTaskStatus,
+        getUnreadCommentCount,
+        markTaskAsRead,
         resetDefaults,
         exportBackup,
         importBackup,

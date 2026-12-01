@@ -5,6 +5,7 @@ import { Header } from './components/Header';
 import { FilterBar } from './components/FilterBar';
 import { KanbanBoard } from './components/KanbanBoard';
 import { ListView } from './components/ListView';
+import { AnalyticsView } from './components/AnalyticsView';
 import { TaskDetailModal } from './components/TaskDetailModal';
 import { CreateTaskModal } from './components/CreateTaskModal';
 import { CompleteTaskModal } from './components/CompleteTaskModal';
@@ -69,6 +70,11 @@ export const App: React.FC = () => {
         setViewMode('list');
         return;
       }
+
+      if (e.key === 'a' || e.key === 'A' || e.key === 'ф' || e.key === 'Ф') {
+        setViewMode('analytics');
+        return;
+      }
     };
 
     window.addEventListener('keydown', handleKeyDown);
@@ -86,7 +92,7 @@ export const App: React.FC = () => {
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col font-sans">
       <Header />
-      <FilterBar />
+      {viewMode !== 'analytics' && <FilterBar />}
 
       <main className="flex-1 pb-16">
         {loading ? (
@@ -96,8 +102,10 @@ export const App: React.FC = () => {
           </div>
         ) : viewMode === 'board' ? (
           <KanbanBoard />
-        ) : (
+        ) : viewMode === 'list' ? (
           <ListView />
+        ) : (
+          <AnalyticsView />
         )}
       </main>
 

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Circle, PlayCircle, Eye, Plus } from 'lucide-react';
 import { TaskStatus } from '../types';
 import { useTasks } from '../context/TaskContext';
@@ -38,18 +38,55 @@ const COLUMNS: ColumnConfig[] = [
 ];
 
 export const KanbanBoard: React.FC = () => {
-  const { filteredTasks, setIsCreateModalOpen } = useTasks();
+  const { filteredTasks, setIsCreateModalOpen, changeTaskStatus } = useTasks();
+  const [dragOverCol, setDragOverCol] = useState<TaskStatus | null>(null);
+  const [draggingTaskId, setDraggingTaskId] = useState<string | null>(null);
+
+  const handleDragOver = (e: React.DragEvent, colId: TaskStatus) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (dragOverCol !== colId) {
+      setDragOverCol(colId);
+    }
+  };
+
+  const handleDragLeave = (e: React.DragEvent, colId: TaskStatus) => {
+    const related = e.relatedTarget as Node | null;
+    if (!e.currentTarget.contains(related)) {
+      if (dragOverCol === colId) {
+        setDragOverCol(null);
+      }
+    }
+  };
+
+  const handleDrop = async (e: React.DragEvent, colId: TaskStatus) => {
+    e.preventDefault();
+    const taskId = e.dataTransfer.getData('text/plain') || draggingTaskId;
+    setDragOverCol(null);
+    setDraggingTaskId(null);
+    if (taskId) {
+      await changeTaskStatus(taskId, colId);
+    }
+  };
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
       <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-start">
         {COLUMNS.map((col) => {
           const colTasks = filteredTasks.filter((t) => t.status === col.id);
+          const isDropTarget = dragOverCol === col.id;
 
           return (
             <div
               key={col.id}
-              className={`flex flex-col bg-zinc-900/40 border border-zinc-800/80 rounded-2xl p-4 border-t-2 ${col.headerBorder} min-h-[550px] shadow-sm`}
+              onDragOver={(e) => handleDragOver(e, col.id)}
+              onDragLeave={(e) => handleDragLeave(e, col.id)}
+              onDrop={(e) => handleDrop(e, col.id)}
+              className={`flex flex-col bg-zinc-900/40 border rounded-2xl p-4 border-t-2 ${col.headerBorder} min-h-[550px] shadow-sm transition-all duration-150 ${
+                isDropTarget
+                  ? 'border-teal-500/70 bg-teal-500/5 ring-2 ring-teal-500/20'
+                  : 'border-zinc-800/80'
+              }`}
             >
               {/* Column Header */}
               <div className="flex items-center justify-between pb-3.5 border-b border-zinc-800/80 mb-4">
@@ -78,11 +115,36 @@ export const KanbanBoard: React.FC = () => {
               {/* Column Tasks */}
               <div className="flex flex-col gap-3 flex-1 overflow-y-auto">
                 {colTasks.length > 0 ? (
-                  colTasks.map((task) => <TaskCard key={task.id} task={task} />)
+                  <>
+                    {colTasks.map((task) => (
+                      <TaskCard
+                        key={task.id}
+                        task={task}
+                        onDragStartTask={(id) => setDraggingTaskId(id)}
+                        onDragEndTask={() => {
+                          setDraggingTaskId(null);
+                          setDragOverCol(null);
+                        }}
+                      />
+                    ))}
+                    {isDropTarget && (
+                      <div className="py-4 text-center rounded-xl border-2 border-dashed border-teal-500/50 bg-teal-500/10 text-xs font-medium text-teal-300">
+                        Переместить в «{col.title}»
+                      </div>
+                    )}
+                  </>
                 ) : (
-                  <div className="flex-1 flex flex-col items-center justify-center p-8 text-center border border-dashed border-zinc-800 rounded-xl">
-                    <p className="text-xs text-zinc-500">Нет активных задач</p>
-                    {col.id === 'todo' && (
+                  <div
+                    className={`flex-1 flex flex-col items-center justify-center p-8 text-center border border-dashed rounded-xl transition-colors ${
+                      isDropTarget
+                        ? 'border-teal-500/60 bg-teal-500/10 text-teal-300'
+                        : 'border-zinc-800 text-zinc-500'
+                    }`}
+                  >
+                    <p className="text-xs">
+                      {isDropTarget ? `Отпустите для переноса в «${col.title}»` : 'Нет активных задач'}
+                    </p>
+                    {col.id === 'todo' && !isDropTarget && (
                       <button
                         onClick={() => setIsCreateModalOpen(true)}
                         className="mt-2 text-xs font-medium text-teal-400 hover:text-teal-300 underline underline-offset-4"

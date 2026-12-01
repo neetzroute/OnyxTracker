@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
-import { Plus, X, CheckSquare } from 'lucide-react';
+import { Plus, X, CheckSquare, Image as ImageIcon, Loader2, Calendar } from 'lucide-react';
 import { useTasks } from '../context/TaskContext';
 import { TaskPriority } from '../types';
+import { uploadTaskImage, extractImageFromPaste } from '../services/imageUpload';
+import { fromDateInputValue } from '../utils/date';
 
 export const CreateTaskModal: React.FC = () => {
   const { isCreateModalOpen, setIsCreateModalOpen, createTask } = useTasks();
@@ -13,6 +15,8 @@ export const CreateTaskModal: React.FC = () => {
   // No tags by default as requested:
   const [tags, setTags] = useState<string[]>([]);
   const [assigneeName, setAssigneeName] = useState('');
+  const [dueDate, setDueDate] = useState('');
+  const [uploadingImg, setUploadingImg] = useState(false);
   const [loading, setLoading] = useState(false);
 
   if (!isCreateModalOpen) return null;
@@ -23,6 +27,30 @@ export const CreateTaskModal: React.FC = () => {
     setDescription('');
     setTags([]);
     setAssigneeName('');
+    setDueDate('');
+  };
+
+  const handleInsertImageFile = async (file: File) => {
+    setUploadingImg(true);
+    try {
+      const { url } = await uploadTaskImage(file);
+      setDescription((prev) => {
+        const trimmed = prev.trimEnd();
+        const imgMd = `![screenshot](${url})`;
+        return trimmed ? `${trimmed}\n${imgMd}\n` : `${imgMd}\n`;
+      });
+    } catch (err: any) {
+      alert(err.message || 'Ошибка загрузки изображения');
+    } finally {
+      setUploadingImg(false);
+    }
+  };
+
+  const handlePasteDescription = async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const file = extractImageFromPaste(e);
+    if (!file) return;
+    e.preventDefault();
+    await handleInsertImageFile(file);
   };
 
   const handleAddTag = () => {
@@ -56,6 +84,7 @@ export const CreateTaskModal: React.FC = () => {
         priority,
         tags,
         assignee_name: assigneeName.trim() || null,
+        due_date: fromDateInputValue(dueDate),
       });
       handleClose();
     } catch (err: any) {
@@ -111,38 +140,67 @@ export const CreateTaskModal: React.FC = () => {
 
           {/* Description */}
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <label className="font-semibold text-zinc-300">
                 Подробное описание (Markdown)
               </label>
-              <button
-                type="button"
-                onClick={handleAddCheckbox}
-                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-850 hover:bg-zinc-800 text-teal-400 text-xs font-medium border border-zinc-750 transition-colors"
-                title="Добавить чекбокс"
-              >
-                <CheckSquare className="w-3.5 h-3.5" />
-                <span>+ Чекбокс</span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                <label
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-850 hover:bg-zinc-800 text-zinc-300 hover:text-white text-xs font-medium border border-zinc-750 transition-colors cursor-pointer"
+                  title="Прикрепить скриншот (или вставьте Ctrl+V)"
+                >
+                  {uploadingImg ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-400" />
+                  ) : (
+                    <ImageIcon className="w-3.5 h-3.5 text-teal-400" />
+                  )}
+                  <span>{uploadingImg ? 'Загрузка...' : '+ Фото'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    disabled={uploadingImg}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) handleInsertImageFile(f);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={handleAddCheckbox}
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-850 hover:bg-zinc-800 text-teal-400 text-xs font-medium border border-zinc-750 transition-colors"
+                  title="Добавить чекбокс"
+                >
+                  <CheckSquare className="w-3.5 h-3.5" />
+                  <span>+ Чекбокс</span>
+                </button>
+              </div>
             </div>
             <textarea
               rows={4}
-              placeholder="Подробности, требования, чек-лист (- [ ] пункт)..."
+              placeholder="Подробности, требования, чек-лист (- [ ] пункт) или вставьте скриншот через Ctrl+V..."
               value={description}
               onChange={(e) => setDescription(e.target.value)}
+              onPaste={handlePasteDescription}
               className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs font-mono text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-teal-500"
             />
-            <div className="text-[11px] text-zinc-500 flex items-center gap-1.5">
-              <span>💡 Введите</span>
+            <div className="text-[11px] text-zinc-500 flex flex-wrap items-center gap-1.5">
+              <span>💡</span>
               <code className="text-teal-400 bg-zinc-900 px-1.5 py-0.5 rounded border border-zinc-800 font-mono">
                 - [ ] Задача
               </code>
-              <span>для создания интерактивного чекбокса</span>
+              <span>— чекбокс,</span>
+              <code className="text-teal-400 bg-zinc-900 px-1.5 py-0.5 rounded border border-zinc-800 font-mono">
+                Ctrl+V
+              </code>
+              <span>— вставить скриншот</span>
             </div>
           </div>
 
-          {/* Priority & Assignee Row */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {/* Priority, Assignee & Deadline Row */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="space-y-1.5">
               <label className="font-semibold text-zinc-300">Приоритет</label>
               <select
@@ -158,13 +216,26 @@ export const CreateTaskModal: React.FC = () => {
             </div>
 
             <div className="space-y-1.5">
-              <label className="font-semibold text-zinc-300">Исполнитель (никнейм)</label>
+              <label className="font-semibold text-zinc-300">Исполнитель</label>
               <input
                 type="text"
                 placeholder="Имя разработчика"
                 value={assigneeName}
                 onChange={(e) => setAssigneeName(e.target.value)}
                 className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-teal-500"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="font-semibold text-zinc-300 flex items-center gap-1">
+                <Calendar className="w-3.5 h-3.5 text-teal-400" />
+                <span>Дедлайн</span>
+              </label>
+              <input
+                type="date"
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+                className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs text-zinc-200 focus:outline-none focus:border-teal-500 [color-scheme:dark]"
               />
             </div>
           </div>

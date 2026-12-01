@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
   X,
   ExternalLink,
@@ -13,19 +13,30 @@ import {
   MessageSquare,
   Activity,
   Edit2,
-  Clock,
   Calendar,
   CheckSquare,
+  Image as ImageIcon,
+  Loader2,
+  Share2,
+  AtSign,
 } from 'lucide-react';
-import { Task, TaskPriority, TaskStatus } from '../types';
+import { TaskPriority, TaskStatus } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { useTasks } from '../context/TaskContext';
 import { MarkdownRenderer } from './MarkdownRenderer';
-import { formatFullDateTime, formatRelativeTime } from '../utils/date';
+import {
+  formatFullDateTime,
+  formatRelativeTime,
+  toDateInputValue,
+  fromDateInputValue,
+  getDeadlineInfo,
+} from '../utils/date';
+import { uploadTaskImage, extractImageFromPaste } from '../services/imageUpload';
 
 export const TaskDetailModal: React.FC = () => {
-  const { currentUser, isAdmin } = useAuth();
+  const { currentUser, registeredUsers } = useAuth();
   const {
+    tasks,
     selectedTask,
     setSelectedTaskId,
     setCompleteModalTaskId,
@@ -40,12 +51,39 @@ export const TaskDetailModal: React.FC = () => {
 
   const [commentInput, setCommentInput] = useState('');
   const [copiedRelease, setCopiedRelease] = useState(false);
+  const [copiedDeepLink, setCopiedDeepLink] = useState(false);
   const [isEditingDesc, setIsEditingDesc] = useState(false);
   const [editedDesc, setEditedDesc] = useState('');
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [editedTitle, setEditedTitle] = useState('');
   const [newTagInput, setNewTagInput] = useState('');
+  const [uploadingDescImg, setUploadingDescImg] = useState(false);
+  const [uploadingChatImg, setUploadingChatImg] = useState(false);
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
+  const [mentionIndex, setMentionIndex] = useState(0);
   const chatBottomRef = useRef<HTMLDivElement>(null);
+  const commentTextareaRef = useRef<HTMLTextAreaElement>(null);
+
+  // Build deduplicated list of mentionable team members
+  const teamUsernames = useMemo(() => {
+    const map = new Map<string, string>();
+    registeredUsers.forEach((u) => {
+      if (u.username) map.set(u.username.toLowerCase(), u.username);
+    });
+    tasks.forEach((t) => {
+      if (t.assignee_name) map.set(t.assignee_name.toLowerCase(), t.assignee_name);
+      if (t.creator_name) map.set(t.creator_name.toLowerCase(), t.creator_name);
+    });
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
+  }, [registeredUsers, tasks]);
+
+  const mentionCandidates = useMemo(() => {
+    if (mentionQuery === null) return [];
+    const q = mentionQuery.toLowerCase();
+    return teamUsernames
+      .filter((u) => u.toLowerCase().includes(q))
+      .slice(0, 6);
+  }, [mentionQuery, teamUsernames]);
 
   // Auto-scroll chat to latest message on open and new messages
   useEffect(() => {
@@ -54,14 +92,25 @@ export const TaskDetailModal: React.FC = () => {
         chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
       }, 50);
     }
-  }, [selectedTask?.activity?.length]);
+  }, [selectedTask?.activity?.length, selectedTask?.id]);
 
   if (!selectedTask) return null;
+
+  const deadlineInfo = getDeadlineInfo(selectedTask.due_date, selectedTask.status === 'done');
 
   const handleClose = () => {
     setSelectedTaskId(null);
     setIsEditingDesc(false);
     setIsEditingTitle(false);
+    setMentionQuery(null);
+  };
+
+  const handleCopyDeepLink = () => {
+    const url = new URL(window.location.href);
+    url.searchParams.set('task', selectedTask.id);
+    navigator.clipboard.writeText(url.toString());
+    setCopiedDeepLink(true);
+    setTimeout(() => setCopiedDeepLink(false), 2000);
   };
 
   const handleCopyRelease = () => {
@@ -71,18 +120,122 @@ export const TaskDetailModal: React.FC = () => {
     setTimeout(() => setCopiedRelease(false), 2000);
   };
 
+  const updateMentionState = (value: string, cursorPos: number) => {
+    const beforeCursor = value.slice(0, cursorPos);
+    const match = beforeCursor.match(/(?:^|\s)@([a-zA-Z0-9_.-]*)$/);
+    if (match) {
+      setMentionQuery(match[1]);
+      setMentionIndex(0);
+    } else {
+      setMentionQuery(null);
+    }
+  };
+
+  const handleCommentChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    const val = e.target.value;
+    setCommentInput(val);
+    updateMentionState(val, e.target.selectionStart ?? val.length);
+  };
+
+  const insertMention = (username: string) => {
+    const el = commentTextareaRef.current;
+    const cursorPos = el?.selectionStart ?? commentInput.length;
+    const beforeCursor = commentInput.slice(0, cursorPos);
+    const afterCursor = commentInput.slice(cursorPos);
+    const replacedBefore = beforeCursor.replace(/(^|\s)@[a-zA-Z0-9_.-]*$/, `$1@${username} `);
+    setCommentInput(replacedBefore + afterCursor);
+    setMentionQuery(null);
+    setTimeout(() => {
+      if (el) {
+        el.focus();
+        el.setSelectionRange(replacedBefore.length, replacedBefore.length);
+      }
+    }, 0);
+  };
+
   const handleSendComment = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!commentInput.trim()) return;
+    setMentionQuery(null);
     await addComment(selectedTask.id, commentInput);
     setCommentInput('');
   };
 
   const handleKeyDownComment = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (mentionQuery !== null && mentionCandidates.length > 0) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setMentionIndex((prev) => (prev + 1) % mentionCandidates.length);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setMentionIndex((prev) => (prev - 1 + mentionCandidates.length) % mentionCandidates.length);
+        return;
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        insertMention(mentionCandidates[mentionIndex] || mentionCandidates[0]);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setMentionQuery(null);
+        return;
+      }
+    }
+
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleSendComment();
     }
+  };
+
+  const handleInsertDescImage = async (file: File) => {
+    setUploadingDescImg(true);
+    try {
+      const { url } = await uploadTaskImage(file);
+      setEditedDesc((prev) => {
+        const trimmed = prev.trimEnd();
+        const imgMd = `![screenshot](${url})`;
+        return trimmed ? `${trimmed}\n${imgMd}\n` : `${imgMd}\n`;
+      });
+    } catch (err: any) {
+      alert(err.message || 'Ошибка загрузки изображения');
+    } finally {
+      setUploadingDescImg(false);
+    }
+  };
+
+  const handlePasteDesc = async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const file = extractImageFromPaste(e);
+    if (!file) return;
+    e.preventDefault();
+    await handleInsertDescImage(file);
+  };
+
+  const handleInsertChatImage = async (file: File) => {
+    setUploadingChatImg(true);
+    try {
+      const { url } = await uploadTaskImage(file);
+      setCommentInput((prev) => {
+        const trimmed = prev.trimEnd();
+        const imgMd = `![screenshot](${url})`;
+        return trimmed ? `${trimmed}\n${imgMd}\n` : `${imgMd}\n`;
+      });
+    } catch (err: any) {
+      alert(err.message || 'Ошибка загрузки изображения');
+    } finally {
+      setUploadingChatImg(false);
+    }
+  };
+
+  const handlePasteChat = async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const file = extractImageFromPaste(e);
+    if (!file) return;
+    e.preventDefault();
+    await handleInsertChatImage(file);
   };
 
   const handleSaveTitle = async () => {
@@ -163,6 +316,23 @@ export const TaskDetailModal: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              onClick={handleCopyDeepLink}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-white hover:border-zinc-700 text-xs transition-colors"
+              title="Скопировать прямую ссылку на задачу"
+            >
+              {copiedDeepLink ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  <span className="hidden sm:inline text-emerald-400">Скопировано</span>
+                </>
+              ) : (
+                <>
+                  <Share2 className="w-3.5 h-3.5 text-teal-400" />
+                  <span className="hidden sm:inline">Ссылка</span>
+                </>
+              )}
+            </button>
             <button
               onClick={handleDeleteTask}
               className="p-2 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-950/30 transition-colors"
@@ -281,7 +451,29 @@ export const TaskDetailModal: React.FC = () => {
                     <span>Редактировать Markdown</span>
                   </button>
                 ) : (
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <label
+                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-zinc-850 hover:bg-zinc-800 text-zinc-300 hover:text-white text-xs font-medium border border-zinc-750 transition-colors cursor-pointer"
+                      title="Загрузить скриншот (или вставьте через Ctrl+V)"
+                    >
+                      {uploadingDescImg ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-400" />
+                      ) : (
+                        <ImageIcon className="w-3.5 h-3.5 text-teal-400" />
+                      )}
+                      <span>{uploadingDescImg ? 'Загрузка...' : '+ Фото'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        disabled={uploadingDescImg}
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) handleInsertDescImage(f);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
                     <button
                       type="button"
                       onClick={handleAddCheckboxInEdit}
@@ -312,16 +504,21 @@ export const TaskDetailModal: React.FC = () => {
                   <textarea
                     value={editedDesc}
                     onChange={(e) => setEditedDesc(e.target.value)}
+                    onPaste={handlePasteDesc}
                     rows={8}
                     className="w-full bg-zinc-900 border border-zinc-750 rounded-xl p-3.5 text-xs font-mono text-zinc-200 focus:outline-none focus:border-teal-500"
-                    placeholder="Поддерживается Markdown... Используйте - [ ] для создания чекбоксов"
+                    placeholder="Поддерживается Markdown... Используйте - [ ] для чекбоксов или Ctrl+V для скриншотов"
                   />
-                  <div className="text-[11px] text-zinc-500 flex items-center gap-1.5">
-                    <span>💡 Введите</span>
+                  <div className="text-[11px] text-zinc-500 flex flex-wrap items-center gap-1.5">
+                    <span>💡</span>
                     <code className="text-teal-400 bg-zinc-900 px-1.5 py-0.5 rounded border border-zinc-800 font-mono">
-                      - [ ] Пункт списка
+                      - [ ] Пункт
                     </code>
-                    <span>или нажмите кнопку «+ Чекбокс»</span>
+                    <span>— чекбокс,</span>
+                    <code className="text-teal-400 bg-zinc-900 px-1.5 py-0.5 rounded border border-zinc-800 font-mono">
+                      Ctrl+V
+                    </code>
+                    <span>— вставить скриншот</span>
                   </div>
                 </div>
               ) : (
@@ -368,6 +565,47 @@ export const TaskDetailModal: React.FC = () => {
                 <span className="text-zinc-300 font-medium">
                   {selectedTask.creator_name} ({selectedTask.creator_role === 'admin' ? 'Тимлид' : 'Разработчик'})
                 </span>
+              </div>
+
+              {/* Deadline */}
+              <div className="flex items-center justify-between">
+                <span className="text-zinc-400 flex items-center gap-1.5">
+                  <Calendar className="w-3.5 h-3.5 text-teal-400" />
+                  <span>Дедлайн:</span>
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {deadlineInfo && deadlineInfo.urgency !== 'normal' && (
+                    <span
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border ${
+                        deadlineInfo.urgency === 'overdue'
+                          ? 'bg-rose-500/15 text-rose-300 border-rose-500/35'
+                          : 'bg-amber-500/15 text-amber-300 border-amber-500/35'
+                      }`}
+                    >
+                      {deadlineInfo.label}
+                    </span>
+                  )}
+                  <input
+                    type="date"
+                    value={toDateInputValue(selectedTask.due_date)}
+                    onChange={(e) =>
+                      updateTask(selectedTask.id, {
+                        due_date: fromDateInputValue(e.target.value),
+                      })
+                    }
+                    className="bg-zinc-950 border border-zinc-750 rounded-lg px-2.5 py-1 text-xs text-zinc-200 focus:outline-none focus:border-teal-500 [color-scheme:dark]"
+                  />
+                  {selectedTask.due_date && (
+                    <button
+                      type="button"
+                      onClick={() => updateTask(selectedTask.id, { due_date: null })}
+                      className="p-1 rounded-md text-zinc-500 hover:text-rose-400 hover:bg-zinc-800 transition-colors"
+                      title="Убрать дедлайн"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Tags */}
@@ -547,24 +785,96 @@ export const TaskDetailModal: React.FC = () => {
               <div ref={chatBottomRef} />
             </div>
 
-            {/* Chat Input: Spacious expanding textarea */}
-            <div className="p-4 border-t border-zinc-800 bg-zinc-950 shrink-0">
+            {/* Chat Input: Spacious expanding textarea with @mentions & Ctrl+V screenshots */}
+            <div className="relative p-4 border-t border-zinc-800 bg-zinc-950 shrink-0">
+              {/* @Mention autocomplete popup */}
+              {mentionQuery !== null && mentionCandidates.length > 0 && (
+                <div className="absolute bottom-full left-4 right-4 mb-1.5 bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl overflow-hidden z-30">
+                  <div className="px-3 py-1.5 bg-zinc-950/80 border-b border-zinc-800 text-[10px] font-medium text-zinc-400 flex items-center gap-1.5">
+                    <AtSign className="w-3 h-3 text-teal-400" />
+                    <span>Упомянуть участника (придёт уведомление в Telegram)</span>
+                  </div>
+                  <div className="py-1 max-h-40 overflow-y-auto">
+                    {mentionCandidates.map((uname, idx) => (
+                      <button
+                        key={uname}
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          insertMention(uname);
+                        }}
+                        className={`w-full flex items-center gap-2 px-3 py-1.5 text-left text-xs transition-colors ${
+                          idx === mentionIndex
+                            ? 'bg-teal-500/20 text-teal-200'
+                            : 'text-zinc-200 hover:bg-zinc-800'
+                        }`}
+                      >
+                        <span className="w-5 h-5 rounded-md bg-zinc-800 border border-zinc-700 flex items-center justify-center text-[10px] font-bold text-teal-400">
+                          {uname.charAt(0).toUpperCase()}
+                        </span>
+                        <span className="font-medium">@{uname}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <form onSubmit={handleSendComment} className="flex flex-col gap-2">
                 <textarea
+                  ref={commentTextareaRef}
                   rows={3}
-                  placeholder={`Сообщение от ${currentUser?.nickname || 'вас'}... (Enter для отправки, Shift+Enter для новой строки)`}
+                  placeholder={`Сообщение от ${currentUser?.nickname || 'вас'}... (@ник — упомянуть, Ctrl+V — скриншот)`}
                   value={commentInput}
-                  onChange={(e) => setCommentInput(e.target.value)}
+                  onChange={handleCommentChange}
                   onKeyDown={handleKeyDownComment}
+                  onPaste={handlePasteChat}
                   className="w-full bg-zinc-900 border border-zinc-800 rounded-xl p-3 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-teal-500 transition-colors resize-none leading-relaxed"
                 />
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] text-zinc-500">
-                    Поддерживается Markdown: <code className="text-zinc-400">`код`</code>, **жирный**, ссылки
-                  </span>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <label
+                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white text-[11px] font-medium border border-zinc-800 transition-colors cursor-pointer"
+                      title="Прикрепить скриншот (или вставьте через Ctrl+V)"
+                    >
+                      {uploadingChatImg ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-400" />
+                      ) : (
+                        <ImageIcon className="w-3.5 h-3.5 text-teal-400" />
+                      )}
+                      <span>{uploadingChatImg ? 'Загрузка...' : 'Скриншот'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        disabled={uploadingChatImg}
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) handleInsertChatImage(f);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = commentInput && !commentInput.endsWith(' ')
+                          ? `${commentInput} @`
+                          : `${commentInput}@`;
+                        setCommentInput(next);
+                        setMentionQuery('');
+                        setMentionIndex(0);
+                        setTimeout(() => commentTextareaRef.current?.focus(), 0);
+                      }}
+                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white text-[11px] font-medium border border-zinc-800 transition-colors"
+                      title="Упомянуть участника"
+                    >
+                      <AtSign className="w-3.5 h-3.5 text-teal-400" />
+                      <span>Упомянуть</span>
+                    </button>
+                  </div>
                   <button
                     type="submit"
-                    disabled={!commentInput.trim()}
+                    disabled={!commentInput.trim() || uploadingChatImg}
                     className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-500 hover:bg-teal-600 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-md shadow-teal-500/20 transition-all cursor-pointer"
                   >
                     <span>Отправить</span>

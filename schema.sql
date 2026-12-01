@@ -20,9 +20,12 @@ create table if not exists public.tasks (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   completed_at timestamptz,
+  due_date timestamptz,
   release_url text,
   activity jsonb not null default '[]'::jsonb
 );
+
+alter table public.tasks add column if not exists due_date timestamptz;
 
 -- 2. Create users credentials table
 create table if not exists public.users (
@@ -90,3 +93,18 @@ begin
   end if;
 end;
 $$;
+
+-- 8. Storage bucket for screenshots & attachments
+insert into storage.buckets (id, name, public)
+values ('attachments', 'attachments', true)
+on conflict (id) do update set public = true;
+
+drop policy if exists "Public read attachments" on storage.objects;
+create policy "Public read attachments"
+on storage.objects for select to anon, authenticated
+using (bucket_id = 'attachments');
+
+drop policy if exists "Public upload attachments" on storage.objects;
+create policy "Public upload attachments"
+on storage.objects for insert to anon, authenticated
+with check (bucket_id = 'attachments');
