@@ -78,20 +78,24 @@ public class OnyxBackgroundSyncPlugin extends Plugin {
         WorkManager wm = WorkManager.getInstance(ctx);
         if (!enabled || username.isEmpty() || supabaseUrl.isEmpty() || supabaseAnonKey.isEmpty()) {
             wm.cancelUniqueWork(UNIQUE_WORK_NAME);
-            OnyxRealtimeService.stop(ctx);
             JSObject res = new JSObject();
             res.put("scheduled", false);
             call.resolve(res);
             return;
         }
 
-        // 1. Start fast 10-second foreground sync service for near real-time background alerts
-        OnyxRealtimeService.start(ctx);
-
-        // 2. Keep WorkManager scheduled as a safety fallback (e.g. after reboot or 6h OS limit)
+        // Schedule silent background WorkManager checks (no persistent notification)
         Constraints constraints = new Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build();
+
+        // Immediate one-time seed/check right now
+        OneTimeWorkRequest immediateCheck = new OneTimeWorkRequest.Builder(
+                OnyxNotificationWorker.class
+        )
+                .setConstraints(constraints)
+                .build();
+        wm.enqueue(immediateCheck);
 
         PeriodicWorkRequest periodicRequest = new PeriodicWorkRequest.Builder(
                 OnyxNotificationWorker.class,
@@ -121,7 +125,6 @@ public class OnyxBackgroundSyncPlugin extends Plugin {
         );
         prefs.edit().clear().apply();
         WorkManager.getInstance(ctx).cancelUniqueWork(UNIQUE_WORK_NAME);
-        OnyxRealtimeService.stop(ctx);
         call.resolve();
     }
 

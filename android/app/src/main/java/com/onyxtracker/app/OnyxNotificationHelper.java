@@ -1,7 +1,6 @@
 package com.onyxtracker.app;
 
 import android.Manifest;
-import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
@@ -54,7 +53,7 @@ public class OnyxNotificationHelper {
 
     public static final String CHANNEL_TASKS = "onyx_tasks_v2";
     public static final String CHANNEL_CHAT = "onyx_chat_v2";
-    public static final String CHANNEL_BG_SERVICE = "onyx_bg_service";
+    private static final String LEGACY_CHANNEL_BG_SERVICE = "onyx_bg_service";
 
     private static final Pattern MENTION_PATTERN =
             Pattern.compile("(?:^|[\\s(,.:;])@([a-zA-Z0-9_.-]{2,32})");
@@ -65,6 +64,9 @@ public class OnyxNotificationHelper {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null) return;
+
+        // Clean up legacy foreground service channel if present
+        manager.deleteNotificationChannel(LEGACY_CHANNEL_BG_SERVICE);
 
         NotificationChannel tasksCh = new NotificationChannel(
                 CHANNEL_TASKS,
@@ -89,41 +91,6 @@ public class OnyxNotificationHelper {
         chatCh.enableVibration(true);
         chatCh.setShowBadge(true);
         manager.createNotificationChannel(chatCh);
-
-        NotificationChannel bgCh = new NotificationChannel(
-                CHANNEL_BG_SERVICE,
-                "Фоновая работа уведомлений",
-                NotificationManager.IMPORTANCE_MIN
-        );
-        bgCh.setDescription("Поддерживает быструю доставку уведомлений в фоне");
-        bgCh.setShowBadge(false);
-        bgCh.enableVibration(false);
-        bgCh.setSound(null, null);
-        manager.createNotificationChannel(bgCh);
-    }
-
-    public static Notification buildForegroundServiceNotification(Context context) {
-        ensureChannels(context);
-        Intent intent = new Intent(context, MainActivity.class);
-        intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        PendingIntent pendingIntent = PendingIntent.getActivity(
-                context,
-                1001,
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-        );
-
-        return new NotificationCompat.Builder(context, CHANNEL_BG_SERVICE)
-                .setSmallIcon(R.drawable.ic_stat_onyx)
-                .setColor(Color.parseColor("#14b8a6"))
-                .setContentTitle("OnyxTracker")
-                .setContentText("Уведомления о задачах активны")
-                .setPriority(NotificationCompat.PRIORITY_MIN)
-                .setCategory(NotificationCompat.CATEGORY_SERVICE)
-                .setOngoing(true)
-                .setSilent(true)
-                .setContentIntent(pendingIntent)
-                .build();
     }
 
     public static boolean hasNotificationPermission(Context context) {
