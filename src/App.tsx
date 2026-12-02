@@ -12,6 +12,8 @@ import { CompleteTaskModal } from './components/CompleteTaskModal';
 import { SettingsModal } from './components/SettingsModal';
 import { AuthModal } from './components/AuthModal';
 import { Loader2 } from 'lucide-react';
+import { App as CapApp } from '@capacitor/app';
+import { isNativeApp } from './services/nativeNotifications';
 import easterEggImg from '../111.webp';
 
 export const App: React.FC = () => {
@@ -21,12 +23,76 @@ export const App: React.FC = () => {
     viewMode,
     setViewMode,
     loading,
+    selectedTask,
+    completeModalTaskId,
+    isCreateModalOpen,
+    isSettingsModalOpen,
+    isAuthModalOpen,
     setIsCreateModalOpen,
     setSelectedTaskId,
     setCompleteModalTaskId,
     setIsSettingsModalOpen,
     setIsAuthModalOpen,
   } = useTasks();
+
+  // Native Android hardware/gesture Back button handling
+  useEffect(() => {
+    if (!isNativeApp()) return;
+    let listenerHandle: { remove: () => Promise<void> } | null = null;
+
+    CapApp.addListener('backButton', () => {
+      if (showEasterEgg) {
+        setShowEasterEgg(false);
+        return;
+      }
+      if (completeModalTaskId) {
+        setCompleteModalTaskId(null);
+        return;
+      }
+      if (isCreateModalOpen) {
+        setIsCreateModalOpen(false);
+        return;
+      }
+      if (isSettingsModalOpen) {
+        setIsSettingsModalOpen(false);
+        return;
+      }
+      if (isAuthModalOpen && currentUser) {
+        setIsAuthModalOpen(false);
+        return;
+      }
+      if (selectedTask) {
+        setSelectedTaskId(null);
+        return;
+      }
+      if (viewMode !== 'board') {
+        setViewMode('board');
+        return;
+      }
+      CapApp.minimizeApp();
+    }).then((handle) => {
+      listenerHandle = handle;
+    });
+
+    return () => {
+      if (listenerHandle) listenerHandle.remove();
+    };
+  }, [
+    showEasterEgg,
+    completeModalTaskId,
+    isCreateModalOpen,
+    isSettingsModalOpen,
+    isAuthModalOpen,
+    selectedTask,
+    viewMode,
+    currentUser,
+    setCompleteModalTaskId,
+    setIsCreateModalOpen,
+    setIsSettingsModalOpen,
+    setIsAuthModalOpen,
+    setSelectedTaskId,
+    setViewMode,
+  ]);
 
   // Global hotkeys (active only when logged in)
   useEffect(() => {

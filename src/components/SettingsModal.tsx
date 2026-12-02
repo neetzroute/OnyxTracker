@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   X,
   Database,
@@ -9,12 +9,25 @@ import {
   Copy,
   Check,
   ExternalLink,
+  Bell,
+  Smartphone,
 } from 'lucide-react';
 import { useTasks } from '../context/TaskContext';
+import { useAuth } from '../context/AuthContext';
 import { storageManager } from '../services/storage/storageManager';
 import { ConnectionConfig } from '../types';
+import {
+  isNativeApp,
+  getNativeNotificationsEnabled,
+  setNativeNotificationsEnabled,
+  getNativeNotificationPermissionStatus,
+  requestNativeNotificationPermission,
+  syncAndroidBackgroundWorker,
+  sendTestNativeNotification,
+} from '../services/nativeNotifications';
 
 export const SettingsModal: React.FC = () => {
+  const { currentUser } = useAuth();
   const {
     isSettingsModalOpen,
     setIsSettingsModalOpen,
@@ -32,7 +45,47 @@ export const SettingsModal: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
+  // Android native notification settings
+  const nativeAndroid = isNativeApp();
+  const [androidNotifEnabled, setAndroidNotifEnabled] = useState<boolean>(() =>
+    getNativeNotificationsEnabled()
+  );
+  const [androidPermStatus, setAndroidPermStatus] = useState<'granted' | 'denied' | 'prompt' | 'web'>('web');
+  const [testingNotif, setTestingNotif] = useState(false);
+
+  useEffect(() => {
+    if (isSettingsModalOpen && nativeAndroid) {
+      getNativeNotificationPermissionStatus().then(setAndroidPermStatus);
+    }
+  }, [isSettingsModalOpen, nativeAndroid]);
+
   if (!isSettingsModalOpen) return null;
+
+  const handleToggleAndroidNotif = async () => {
+    const next = !androidNotifEnabled;
+    setAndroidNotifEnabled(next);
+    setNativeNotificationsEnabled(next);
+    if (next) {
+      await requestNativeNotificationPermission();
+      const status = await getNativeNotificationPermissionStatus();
+      setAndroidPermStatus(status);
+    }
+    await syncAndroidBackgroundWorker(currentUser?.nickname || null);
+  };
+
+  const handleSendTestAndroidNotif = async () => {
+    setTestingNotif(true);
+    const ok = await sendTestNativeNotification();
+    const status = await getNativeNotificationPermissionStatus();
+    setAndroidPermStatus(status);
+    setMessage({
+      text: ok
+        ? 'Тестовое уведомление отправлено!'
+        : 'Нет разрешения на уведомления — включите их в настройках Android.',
+      type: ok ? 'success' : 'error',
+    });
+    setTestingNotif(false);
+  };
 
   const handleClose = () => {
     setIsSettingsModalOpen(false);
@@ -245,6 +298,60 @@ alter publication supabase_realtime add table public.tasks;`;
                 >
                   {copiedSql ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                   <span>{copiedSql ? 'Скопировано!' : 'Скопировать schema.sql'}</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Android Native Notifications Panel */}
+          {nativeAndroid && (
+            <div className="p-4 rounded-xl bg-teal-500/5 border border-teal-500/25 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Smartphone className="w-4 h-4 text-teal-400 shrink-0" />
+                  <div>
+                    <div className="font-semibold text-white">Уведомления Android</div>
+                    <div className="text-[11px] text-zinc-400">
+                      Задачи, комментарии, @упоминания и дедлайны (в том числе в фоне)
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleToggleAndroidNotif}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors shrink-0 ${
+                    androidNotifEnabled
+                      ? 'bg-teal-500/20 border-teal-500/50 text-teal-300'
+                      : 'bg-zinc-900 border-zinc-700 text-zinc-400'
+                  }`}
+                >
+                  {androidNotifEnabled ? 'Вкл' : 'Выкл'}
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-800/80">
+                <span className="text-[11px] text-zinc-400">
+                  Разрешение системы:{' '}
+                  <b
+                    className={
+                      androidPermStatus === 'granted' ? 'text-emerald-400' : 'text-amber-400'
+                    }
+                  >
+                    {androidPermStatus === 'granted'
+                      ? 'Разрешено'
+                      : androidPermStatus === 'denied'
+                      ? 'Запрещено'
+                      : 'Не запрошено'}
+                  </b>
+                </span>
+                <button
+                  type="button"
+                  onClick={handleSendTestAndroidNotif}
+                  disabled={testingNotif}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-xs font-medium transition-colors"
+                >
+                  <Bell className="w-3.5 h-3.5 text-teal-400" />
+                  <span>{testingNotif ? 'Отправка...' : 'Тестовое уведомление'}</span>
                 </button>
               </div>
             </div>

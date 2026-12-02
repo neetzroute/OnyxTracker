@@ -6,6 +6,13 @@ import { storageManager } from '../services/storage/storageManager';
 import { useAuth } from './AuthContext';
 import { formatTimeOnly } from '../utils/date';
 import { hasAssignee, addAssigneeName, parseAssignees } from '../utils/assignees';
+import {
+  initNativeAndroidShell,
+  syncAndroidBackgroundWorker,
+  showNativeNotification,
+  triggerHaptic,
+  isNativeApp,
+} from '../services/nativeNotifications';
 
 interface TaskContextType {
   tasks: Task[];
@@ -223,6 +230,125 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [selectedTaskId, selectedTaskActivityLen, markTaskAsRead]);
 
+  // Native Android: initialize StatusBar, notification channels, tap-to-open task, and deep links
+  useEffect(() => {
+    if (!isNativeApp()) return;
+    let cleanup: (() => void) | undefined;
+    initNativeAndroidShell((taskId) => {
+      setSelectedTaskId(taskId);
+    }).then((dispose) => {
+      cleanup = dispose;
+    });
+    return () => {
+      if (cleanup) cleanup();
+    };
+  }, [setSelectedTaskId]);
+
+  // Native Android: sync logged-in user & Supabase credentials to background WorkManager worker
+  useEffect(() => {
+    if (!isNativeApp()) return;
+    syncAndroidBackgroundWorker(currentUser?.nickname || null);
+  }, [currentUser?.nickname, adapter]);
+
+  // Native Android: real-time instant notifications when tasks/comments update while app is alive
+  const nativeSnapshotRef = React.useRef<
+    Map<string, { assigneesLower: Set<string>; activityIds: Set<string> }> | null
+  >(null);
+
+  useEffect(() => {
+    if (!isNativeApp() || loading || !currentUser) return;
+
+    const myNameLower = currentUser.nickname.trim().toLowerCase();
+
+    // Seed baseline on first load without firing alerts for historical items
+    if (nativeSnapshotRef.current === null) {
+      const seed = new Map<string, { assigneesLower: Set<string>; activityIds: Set<string> }>();
+      for (const t of tasks) {
+        seed.set(t.id, {
+          assigneesLower: new Set(parseAssignees(t.assignee_name).map((a) => a.toLowerCase())),
+          activityIds: new Set((t.activity || []).map((a) => a.id)),
+        });
+      }
+      nativeSnapshotRef.current = seed;
+      return;
+    }
+
+    const prevMap = nativeSnapshotRef.current;
+    const nextMap = new Map<string, { assigneesLower: Set<string>; activityIds: Set<string> }>();
+    const mentionRegex = /(?:^|[\s(,.:;])@([a-zA-Z0-9_.-]{2,32})/g;
+
+    for (const task of tasks) {
+      const currAssignees = new Set(parseAssignees(task.assignee_name).map((a) => a.toLowerCase()));
+      const currActivityIds = new Set((task.activity || []).map((a) => a.id));
+      nextMap.set(task.id, { assigneesLower: currAssignees, activityIds: currActivityIds });
+
+      const prev = prevMap.get(task.id);
+      const isAssignedToMe = currAssignees.has(myNameLower);
+      const isCreatedByMe = (task.creator_name || '').trim().toLowerCase() === myNameLower;
+
+      if (!prev) {
+        if (isAssignedToMe && !isCreatedByMe) {
+          showNativeNotification({
+            title: `Новая задача ${task.id}`,
+            body: task.title,
+            taskId: task.id,
+            channel: 'tasks',
+          });
+        }
+        continue;
+      }
+
+      // Newly assigned to current user
+      if (isAssignedToMe && !prev.assigneesLower.has(myNameLower)) {
+        showNativeNotification({
+          title: `Вас назначили на ${task.id}`,
+          body: task.title,
+          taskId: task.id,
+          channel: 'tasks',
+        });
+      }
+
+      // Newly added comments
+      for (const act of task.activity || []) {
+        if (act.type !== 'comment' || prev.activityIds.has(act.id)) continue;
+        const authorLower = (act.author_name || '').trim().toLowerCase();
+        if (authorLower === myNameLower) continue;
+
+        // Don't interrupt with a push banner if user is already viewing this exact task
+        if (selectedTaskId === task.id) continue;
+
+        const contentNoLinks = (act.content || '').replace(/!?\[[^\]]*\]\([^)]+\)/g, ' ');
+        let mentionedMe = false;
+        mentionRegex.lastIndex = 0;
+        let m: RegExpExecArray | null;
+        while ((m = mentionRegex.exec(contentNoLinks)) !== null) {
+          if (m[1]?.toLowerCase() === myNameLower) {
+            mentionedMe = true;
+            break;
+          }
+        }
+
+        if (mentionedMe) {
+          showNativeNotification({
+            title: `Вас упомянули в ${task.id}`,
+            body: `${act.author_name}: ${act.content}`,
+            taskId: task.id,
+            channel: 'chat',
+          });
+        } else if (isAssignedToMe || isCreatedByMe) {
+          showNativeNotification({
+            title: `Новое сообщение в ${task.id}`,
+            body: `${act.author_name}: ${act.content}`,
+            taskId: task.id,
+            channel: 'chat',
+          });
+        }
+      }
+    }
+
+    nativeSnapshotRef.current = nextMap;
+  }, [tasks, loading, currentUser, selectedTaskId]);
+
   const [filter, setFilter] = useState<FilterState>({
     search: '',
     status: 'all',
@@ -393,6 +519,7 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       const updated = await adapter.getTasks();
       setTasks(updated);
+      triggerHaptic('medium');
     },
     [adapter, currentUser, tasks]
   );
@@ -435,6 +562,7 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       const updated = await adapter.getTasks();
       setTasks(updated);
+      triggerHaptic('medium');
     },
     [adapter, currentUser, tasks]
   );
@@ -458,6 +586,7 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
 
       // Celebration effect!
+      triggerHaptic('success');
       confetti({
         particleCount: 80,
         spread: 60,

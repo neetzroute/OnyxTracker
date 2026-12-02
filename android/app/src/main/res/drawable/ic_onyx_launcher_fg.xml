@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Subtle rounded badge inside safe zone (center 66dp) -->
+    <path
+        android:fillColor="#112b2a"
+        android:strokeColor="#14b8a6"
+        android:strokeWidth="1.5"
+        android:pathData="M34,26 L74,26 A8,8 0 0,1 82,34 L82,74 A8,8 0 0,1 74,82 L34,82 A8,8 0 0,1 26,74 L26,34 A8,8 0 0,1 34,26 Z" />
+    <!-- Top layer -->
+    <path
+        android:fillColor="#2dd4bf"
+        android:strokeColor="#2dd4bf"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M54,36 L35,45.5 L54,55 L73,45.5 Z" />
+    <!-- Middle layer -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#14b8a6"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M35,54.5 L54,64 L73,54.5" />
+    <!-- Bottom layer -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#0d9488"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M35,63.5 L54,73 L73,63.5" />
+</vector>
