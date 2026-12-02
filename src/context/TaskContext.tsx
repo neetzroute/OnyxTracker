@@ -293,6 +293,7 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
             body: task.title,
             taskId: task.id,
             channel: 'tasks',
+            eventKey: `new_task:${task.id}:${myNameLower}`,
           });
         }
         continue;
@@ -305,6 +306,7 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
           body: task.title,
           taskId: task.id,
           channel: 'tasks',
+          eventKey: `assign:${task.id}:${myNameLower}`,
         });
       }
 
@@ -334,6 +336,7 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
             body: `${act.author_name}: ${act.content}`,
             taskId: task.id,
             channel: 'chat',
+            eventKey: `comment:${act.id}`,
           });
         } else if (isAssignedToMe || isCreatedByMe) {
           showNativeNotification({
@@ -341,6 +344,7 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
             body: `${act.author_name}: ${act.content}`,
             taskId: task.id,
             channel: 'chat',
+            eventKey: `comment:${act.id}`,
           });
         }
       }

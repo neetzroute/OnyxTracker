@@ -13,6 +13,14 @@ export interface OnyxBackgroundSyncPlugin {
     enabled: boolean;
   }): Promise<{ scheduled: boolean }>;
   clear(): Promise<void>;
+  showNotification(options: {
+    title: string;
+    body: string;
+    taskId?: string;
+    channel?: 'tasks' | 'chat';
+    eventKey?: string;
+  }): Promise<{ shown: boolean }>;
+  hasPermission(): Promise<{ granted: boolean }>;
   getPendingTaskId(): Promise<{ taskId: string | null }>;
   triggerCheckNow(): Promise<void>;
   addListener(
@@ -24,8 +32,6 @@ export interface OnyxBackgroundSyncPlugin {
 const OnyxBackgroundSync = registerPlugin<OnyxBackgroundSyncPlugin>('OnyxBackgroundSync');
 
 const NOTIF_ENABLED_KEY = 'onyx_android_notifications_enabled_v1';
-const CHANNEL_TASKS = 'onyx_tasks';
-const CHANNEL_CHAT = 'onyx_chat';
 
 export function isNativeApp(): boolean {
   return Capacitor.isNativePlatform();
@@ -50,10 +56,14 @@ export function setNativeNotificationsEnabled(enabled: boolean): void {
 export async function requestNativeNotificationPermission(): Promise<boolean> {
   if (!isNativeApp()) return false;
   try {
-    const perm = await LocalNotifications.checkPermissions();
-    if (perm.display === 'granted') return true;
+    const nativeCheck = await OnyxBackgroundSync.hasPermission();
+    if (nativeCheck?.granted) return true;
+
     const req = await LocalNotifications.requestPermissions();
-    return req.display === 'granted';
+    if (req.display === 'granted') return true;
+
+    const recheck = await OnyxBackgroundSync.hasPermission();
+    return Boolean(recheck?.granted);
   } catch (err) {
     console.warn('[NativeNotif] Permission check failed:', err);
     return false;
@@ -65,41 +75,14 @@ export async function getNativeNotificationPermissionStatus(): Promise<
 > {
   if (!isNativeApp()) return 'web';
   try {
+    const nativeCheck = await OnyxBackgroundSync.hasPermission();
+    if (nativeCheck?.granted) return 'granted';
     const perm = await LocalNotifications.checkPermissions();
     if (perm.display === 'granted') return 'granted';
     if (perm.display === 'denied') return 'denied';
     return 'prompt';
   } catch {
     return 'prompt';
-  }
-}
-
-export async function setupNativeChannels(): Promise<void> {
-  if (!isNativeApp()) return;
-  try {
-    await LocalNotifications.createChannel({
-      id: CHANNEL_TASKS,
-      name: 'Задачи и дедлайны',
-      description: 'Новые задачи, назначения и напоминания о сроках',
-      importance: 4,
-      visibility: 1,
-      vibration: true,
-      lights: true,
-      lightColor: '#14b8a6',
-    });
-
-    await LocalNotifications.createChannel({
-      id: CHANNEL_CHAT,
-      name: 'Чат и упоминания',
-      description: 'Новые комментарии в задачах и @упоминания',
-      importance: 4,
-      visibility: 1,
-      vibration: true,
-      lights: true,
-      lightColor: '#14b8a6',
-    });
-  } catch (err) {
-    console.warn('[NativeNotif] Failed to create channels:', err);
   }
 }
 
@@ -128,6 +111,7 @@ function extractTaskIdFromUrl(urlStr: string): string | null {
 }
 
 let shellInitialized = false;
+let lastSyncedUsername: string | null = null;
 
 export async function initNativeAndroidShell(
   onOpenTask: (taskId: string) => void
@@ -139,29 +123,12 @@ export async function initNativeAndroidShell(
   if (!shellInitialized) {
     shellInitialized = true;
     await configureNativeStatusBar();
-    await setupNativeChannels();
     if (getNativeNotificationsEnabled()) {
       await requestNativeNotificationPermission();
     }
   }
 
-  // 1. Handle tap on LocalNotification
-  try {
-    const handle = await LocalNotifications.addListener(
-      'localNotificationActionPerformed',
-      (action) => {
-        const taskId = action.notification?.extra?.taskId;
-        if (taskId && typeof taskId === 'string') {
-          onOpenTask(taskId);
-        }
-      }
-    );
-    removers.push(() => {
-      handle.remove();
-    });
-  } catch {}
-
-  // 2. Handle deep links (onyxtracker://task/TASK-8 or https://.../?task=TASK-8)
+  // 1. Handle deep links (onyxtracker://task/TASK-8 or https://.../?task=TASK-8)
   try {
     const handle = await CapApp.addListener('appUrlOpen', (event) => {
       if (event.url) {
@@ -176,7 +143,19 @@ export async function initNativeAndroidShell(
     });
   } catch {}
 
-  // 3. Handle tap on native background WorkManager notifications
+  // 2. Restart background sync service cleanly whenever user returns to app
+  try {
+    const handle = await CapApp.addListener('appStateChange', (state) => {
+      if (state.isActive && lastSyncedUsername) {
+        syncAndroidBackgroundWorker(lastSyncedUsername);
+      }
+    });
+    removers.push(() => {
+      handle.remove();
+    });
+  } catch {}
+
+  // 3. Handle tap on native Android notifications (foreground & background)
   try {
     const pending = await OnyxBackgroundSync.getPendingTaskId();
     if (pending?.taskId) {
@@ -202,16 +181,23 @@ export async function initNativeAndroidShell(
 }
 
 /**
- * Syncs current user & Supabase credentials to the native Android WorkManager
- * background worker so notifications arrive even when the app is closed.
+ * Syncs current user & Supabase credentials to the native Android RealtimeService
+ * (10s background checks) + WorkManager safety net.
  */
 export async function syncAndroidBackgroundWorker(username: string | null): Promise<void> {
   if (!isNativeApp()) return;
+  lastSyncedUsername = username;
 
   const enabled = getNativeNotificationsEnabled();
   const config = storageManager.getConfig();
 
-  if (!username || !enabled || config.mode !== 'supabase' || !config.supabaseUrl || !config.supabaseAnonKey) {
+  if (
+    !username ||
+    !enabled ||
+    config.mode !== 'supabase' ||
+    !config.supabaseUrl ||
+    !config.supabaseAnonKey
+  ) {
     try {
       await OnyxBackgroundSync.clear();
     } catch {}
@@ -226,17 +212,16 @@ export async function syncAndroidBackgroundWorker(username: string | null): Prom
       enabled: true,
     });
   } catch (err) {
-    console.warn('[NativeNotif] Failed to schedule background worker:', err);
+    console.warn('[NativeNotif] Failed to schedule background sync:', err);
   }
 }
-
-let notifIdCounter = Math.floor(Date.now() % 100000);
 
 export async function showNativeNotification(options: {
   title: string;
   body: string;
   taskId?: string;
   channel?: 'tasks' | 'chat';
+  eventKey?: string;
 }): Promise<boolean> {
   if (!isNativeApp()) return false;
   if (!getNativeNotificationsEnabled()) return false;
@@ -245,28 +230,16 @@ export async function showNativeNotification(options: {
     const granted = await requestNativeNotificationPermission();
     if (!granted) return false;
 
-    notifIdCounter = (notifIdCounter + 1) % 2147483000;
-    const cleanBody = options.body
-      .replace(/!\[[^\]]*\]\([^)]+\)/g, '[Скриншот]')
-      .trim()
-      .slice(0, 220);
-
-    await LocalNotifications.schedule({
-      notifications: [
-        {
-          id: notifIdCounter,
-          title: options.title,
-          body: cleanBody || 'Откройте OnyxTracker, чтобы посмотреть подробности',
-          channelId: options.channel === 'chat' ? CHANNEL_CHAT : CHANNEL_TASKS,
-          smallIcon: 'ic_stat_onyx',
-          iconColor: '#14b8a6',
-          extra: options.taskId ? { taskId: options.taskId } : undefined,
-        },
-      ],
+    const res = await OnyxBackgroundSync.showNotification({
+      title: options.title,
+      body: options.body,
+      taskId: options.taskId || '',
+      channel: options.channel || 'tasks',
+      eventKey: options.eventKey || '',
     });
-    return true;
+    return Boolean(res?.shown);
   } catch (err) {
-    console.warn('[NativeNotif] Schedule error:', err);
+    console.warn('[NativeNotif] showNotification error:', err);
     return false;
   }
 }
@@ -274,7 +247,7 @@ export async function showNativeNotification(options: {
 export async function sendTestNativeNotification(): Promise<boolean> {
   return showNativeNotification({
     title: 'OnyxTracker — Уведомления работают!',
-    body: 'Теперь вы будете получать оповещения о задачах, упоминаниях и комментариях на этом устройстве.',
+    body: 'Теперь вы будете получать оповещения о задачах, упоминаниях и комментариях даже в фоне.',
     channel: 'tasks',
   });
 }

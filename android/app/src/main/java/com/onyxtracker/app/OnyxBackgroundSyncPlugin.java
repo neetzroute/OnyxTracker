@@ -28,6 +28,7 @@ public class OnyxBackgroundSyncPlugin extends Plugin {
     public void load() {
         super.load();
         activeInstance = this;
+        OnyxNotificationHelper.ensureChannels(getContext());
     }
 
     @Override
@@ -57,32 +58,37 @@ public class OnyxBackgroundSyncPlugin extends Plugin {
 
         Context ctx = getContext();
         SharedPreferences prefs = ctx.getSharedPreferences(
-                OnyxNotificationWorker.PREFS_NAME,
+                OnyxNotificationHelper.PREFS_NAME,
                 Context.MODE_PRIVATE
         );
 
-        String prevUser = prefs.getString(OnyxNotificationWorker.KEY_USERNAME, "");
+        String prevUser = prefs.getString(OnyxNotificationHelper.KEY_USERNAME, "");
         SharedPreferences.Editor editor = prefs.edit()
-                .putString(OnyxNotificationWorker.KEY_USERNAME, username)
-                .putString(OnyxNotificationWorker.KEY_SUPABASE_URL, supabaseUrl)
-                .putString(OnyxNotificationWorker.KEY_SUPABASE_KEY, supabaseAnonKey)
-                .putBoolean(OnyxNotificationWorker.KEY_ENABLED, enabled);
+                .putString(OnyxNotificationHelper.KEY_USERNAME, username)
+                .putString(OnyxNotificationHelper.KEY_SUPABASE_URL, supabaseUrl)
+                .putString(OnyxNotificationHelper.KEY_SUPABASE_KEY, supabaseAnonKey)
+                .putBoolean(OnyxNotificationHelper.KEY_ENABLED, enabled);
 
-        // Reset seen cache when switching account
         if (!prevUser.equalsIgnoreCase(username)) {
-            editor.remove(OnyxNotificationWorker.KEY_SEEN_STATE);
+            editor.remove(OnyxNotificationHelper.KEY_SEEN_STATE);
+            editor.remove(OnyxNotificationHelper.KEY_SENT_EVENTS);
         }
         editor.apply();
 
         WorkManager wm = WorkManager.getInstance(ctx);
         if (!enabled || username.isEmpty() || supabaseUrl.isEmpty() || supabaseAnonKey.isEmpty()) {
             wm.cancelUniqueWork(UNIQUE_WORK_NAME);
+            OnyxRealtimeService.stop(ctx);
             JSObject res = new JSObject();
             res.put("scheduled", false);
             call.resolve(res);
             return;
         }
 
+        // 1. Start fast 10-second foreground sync service for near real-time background alerts
+        OnyxRealtimeService.start(ctx);
+
+        // 2. Keep WorkManager scheduled as a safety fallback (e.g. after reboot or 6h OS limit)
         Constraints constraints = new Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build();
@@ -110,12 +116,42 @@ public class OnyxBackgroundSyncPlugin extends Plugin {
     public void clear(PluginCall call) {
         Context ctx = getContext();
         SharedPreferences prefs = ctx.getSharedPreferences(
-                OnyxNotificationWorker.PREFS_NAME,
+                OnyxNotificationHelper.PREFS_NAME,
                 Context.MODE_PRIVATE
         );
         prefs.edit().clear().apply();
         WorkManager.getInstance(ctx).cancelUniqueWork(UNIQUE_WORK_NAME);
+        OnyxRealtimeService.stop(ctx);
         call.resolve();
+    }
+
+    @PluginMethod
+    public void showNotification(PluginCall call) {
+        String title = call.getString("title", "OnyxTracker");
+        String body = call.getString("body", "");
+        String taskId = call.getString("taskId", "");
+        String channel = call.getString("channel", "tasks");
+        String eventKey = call.getString("eventKey", "");
+
+        boolean shown = OnyxNotificationHelper.postNotification(
+                getContext(),
+                channel,
+                title,
+                body,
+                taskId,
+                eventKey
+        );
+
+        JSObject res = new JSObject();
+        res.put("shown", shown);
+        call.resolve(res);
+    }
+
+    @PluginMethod
+    public void hasPermission(PluginCall call) {
+        JSObject res = new JSObject();
+        res.put("granted", OnyxNotificationHelper.hasNotificationPermission(getContext()));
+        call.resolve(res);
     }
 
     @PluginMethod
